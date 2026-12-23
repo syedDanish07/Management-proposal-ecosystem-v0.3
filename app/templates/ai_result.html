@@ -19,8 +19,8 @@
 {% else %}
 <div class="summary-strip">
   <div class="stat"><span>Gate</span>
-    {% if report and report.gate_status == 'RETURNED FOR REVISION' %}<b class="pill-red">Awaiting revision</b>
-    {% elif report and report.gate_status == 'FORMATTED FOR HUMAN VERIFICATION' %}<b class="pill-green">Ready for verification</b>
+    {% if report and report.gate_status == 'RETURNED FOR REVISION' %}<b class="pill-red">Waiting for changes</b>
+    {% elif report and report.gate_status == 'FORMATTED FOR HUMAN VERIFICATION' %}<b class="pill-green">Ready for review</b>
     {% else %}<b class="muted">Not run</b>{% endif %}
   </div>
   <div class="stat"><span>Major issues</span><b class="{% if maj %}pill-red{% else %}pill-green{% endif %}">{{ maj }}</b></div>

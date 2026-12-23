@@ -89,7 +89,7 @@ def test_ai_gate_returned_for_revision_blocks_supervisor_decision():
         r = c.get("/login"); tok = csrf_from(r.text)
         c.post("/login", data={"email": "supervisor1@companya.example", "password": "DemoSup1!2026", "csrf_token": tok}, follow_redirects=False)
         page = c.get("/supervisor").text
-        assert "Awaiting revision" in page
+        assert "Waiting for changes" in page
         tok = csrf_from(page)
         r = c.post("/supervisor/proposals/PRP-DEMO0001/decision",
                    data={"decision": "Needs Revision", "comments": "x", "csrf_token": tok}, follow_redirects=False)

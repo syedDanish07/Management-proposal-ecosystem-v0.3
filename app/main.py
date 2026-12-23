@@ -843,3 +843,10 @@ def api_notifications_unread_count(request: Request):
     ).fetchone()["n"]
     conn.close()
     return {"count": n}
+
+@app.get("/help")
+def help_page(request: Request):
+    conn = get_db()
+    user = get_current_user(request, conn)
+    conn.close()
+    return render(request, "help.html", "Help", user=user)

@@ -15,11 +15,11 @@
 </div>
 
 <div class="card">
-  <p><strong>AI verification gate (SIMULATED):</strong>
+  <p><strong>AI check (simulated):</strong>
     {% if gate_status == 'RETURNED FOR REVISION' %}
-      <span style="color:#991b1b;font-weight:600">RETURNED FOR REVISION — awaiting employee revision; decision cannot be recorded yet</span>
+      <span style="color:#991b1b;font-weight:600">Needs changes — awaiting employee revision; decision cannot be recorded yet</span>
     {% elif gate_status == 'FORMATTED FOR HUMAN VERIFICATION' %}
-      <span style="color:#166534;font-weight:600">FORMATTED FOR HUMAN VERIFICATION</span>
+      <span style="color:#166534;font-weight:600">Ready for supervisor review</span>
     {% else %}
       <span class="muted">{{ gate_status }}</span>
     {% endif %}

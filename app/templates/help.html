@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>How to use this system</h1>
+<p class="muted">Plain steps for first-time users. This is a training project — Company A is fictional and AI output is simulated.</p>
+
+{% if user and user.role == 'employee' %}
+<div class="card" style="border-color:#93c5fd">
+  <h2>For you (Employee)</h2>
+  <ol>
+    <li><strong>My Proposals → Create draft</strong> — give the proposal a title.</li>
+    <li>Click <strong>Edit</strong>. Answer the 10 questions (REQ-01 to REQ-10). The summary at the top shows what is still missing.</li>
+    <li>Add <strong>evidence</strong> for each question (a file upload or a link) if you have it. You can save and come back later.</li>
+    <li>When all <strong>Mandatory</strong> questions are answered, click <strong>Submit for review</strong>. You cannot edit while it is under review.</li>
+    <li>Click <strong>Run AI processing</strong> to generate a draft and an AI check. <em>Test mode: output is simulated, not real AI.</em></li>
+    <li>If the AI check says <strong>Needs changes</strong>, fix what it lists and resubmit.</li>
+    <li>Your supervisor will review it. You get a notification when a decision is recorded.</li>
+    <li>When the status is <strong>Verified</strong>, download the <strong>PDF</strong> or <strong>DOCX</strong> from the proposal page.</li>
+  </ol>
+</div>
+{% endif %}
+
+{% if user and user.role == 'supervisor' %}
+<div class="card" style="border-color:#fcd34d">
+  <h2>For you (Supervisor)</h2>
+  <ol>
+    <li>Open <strong>Review Queue</strong>. You see proposals routed to you or not yet routed.</li>
+    <li>Click <strong>Review</strong> to read the full proposal: answers, evidence, earlier decisions, and the AI check.</li>
+    <li>The <strong>AI check</strong> is simulated (test mode). If it says <strong>Needs changes</strong>, you cannot record a decision yet.</li>
+    <li>If it says <strong>Ready for supervisor review</strong>, choose one of the three decisions and add a comment, then click <strong>Record decision</strong>.</li>
+    <li>Verified means the proposal is ready for management consideration — it is not an approval to spend or implement.</li>
+  </ol>
+</div>
+{% endif %}
+
+{% if user and user.role == 'admin' %}
+<div class="card" style="border-color:#fca5a5">
+  <h2>For you (Administrator)</h2>
+  <ol>
+    <li><strong>Users</strong> — add or deactivate accounts (employee, supervisor, admin).</li>
+    <li><strong>Reviewer routing</strong> — map a department to a supervisor so new submissions go straight to them.</li>
+    <li><strong>Knowledge Base</strong> — add reference documents and versions (separate from Skill Files).</li>
+    <li><strong>Skill Files</strong> — originals are read-only and hash-verified; you can add a new version and activate it.</li>
+    <li><strong>Audit log</strong> — every important action is recorded.</li>
+  </ol>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>What the labels mean</h2>
+  <ul>
+    <li><strong>Status</strong> — where the proposal is: Draft, Submitted, Needs Revision, Clarification Required, Verified, Deleted.</li>
+    <li><strong>AI check</strong> — the result of the simulated AI pipeline. <em>Test mode — not real AI.</em></li>
+    <li><strong>Ready for supervisor review</strong> — the AI check passed; a supervisor can decide.</li>
+    <li><strong>Needs changes</strong> — the AI check found an issue; the employee must fix and resubmit.</li>
+    <li><strong>Verified</strong> — a human supervisor recorded a verified decision. Not a spending approval.</li>
+  </ul>
+</div>
+{% endblock %}

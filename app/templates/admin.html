@@ -1,7 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Administrator Portal</h1>
-<p><a href="/admin/users">Users</a> · <a href="/admin/routing">Reviewer routing</a> · <a href="/admin/kb">Knowledge Base</a> · <a href="/admin/skill-files">Skill Files</a></p>
+<div class="card" style="background:#fef2f2;border-color:#fca5a5">
+  <strong>What to do next:</strong> manage <em>Users</em>, set <em>Reviewer routing</em>, maintain the <em>Knowledge Base</em> and <em>Skill Files</em>. The audit log shows every action.
+  <a href="/help">Need help?</a>
+</div>
+<p><a href="/admin/users">Users</a> · <a href="/admin/routing">Reviewer routing</a> · <a href="/admin/kb">Knowledge Base</a> · <a href="/admin/skill-files">Skill Files</a> · <a href="/admin/analytics">Analytics</a></p>
 <div class="row">
   <div class="col card">
     <h3>Users</h3>

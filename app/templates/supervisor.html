@@ -1,19 +1,23 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Supervisor Review Queue</h1>
+<div class="card" style="background:#fffbeb;border-color:#fcd34d">
+  <strong>What to do next:</strong> click <em>Review</em> to read a proposal. Record a decision only once the AI check says <em>Ready for supervisor review</em>. If it says <em>Needs changes</em>, the employee must fix and resubmit first.
+  <a href="/help">Need help?</a>
+</div>
 <div class="summary-strip">
   <div class="stat"><span>Awaiting my review</span><b class="{% if stats.awaiting %}pill-amber{% else %}pill-green{% endif %}">{{ stats.awaiting }}</b></div>
-  <div class="stat"><span>Awaiting revision</span><b class="{% if stats.awaiting_revision %}pill-red{% else %}pill-green{% endif %}">{{ stats.awaiting_revision }}</b></div>
+  <div class="stat"><span>Waiting for changes</span><b class="{% if stats.awaiting_revision %}pill-red{% else %}pill-green{% endif %}">{{ stats.awaiting_revision }}</b></div>
   <div class="stat"><span>Decided by me</span><b>{{ stats.my_decisions }}</b></div>
   <div class="stat"><span>Last decision</span><b style="font-size:.8rem;font-weight:600">{{ stats.last_decision }}</b></div>
 </div>
 <p class="muted">Showing proposals routed to you or not yet routed (unrouted proposals are open to any supervisor).</p>
 <div class="card">
   <table>
-    <tr><th>ID</th><th>Title</th><th>Department</th><th>Status</th><th>AI Gate</th><th>Action</th></tr>
+    <tr><th>ID</th><th>Title</th><th>Department</th><th>Status</th><th>AI Check</th><th>Action</th></tr>
     {% for p in proposals %}
     <tr>
-      <td>{{ p.id }}</td><td>{{ p.title }}</td><td>{{ p.department }}</td><td>{{ p.status }}</td><td>{% if p.gate_status == 'RETURNED FOR REVISION' %}<span style="color:#991b1b;font-weight:600">Awaiting revision</span>{% elif p.gate_status == 'FORMATTED FOR HUMAN VERIFICATION' %}<span style="color:#166534">Ready for verification</span>{% else %}<span class="muted">{{ p.gate_status }}</span>{% endif %}</td>
+      <td>{{ p.id }}</td><td>{{ p.title }}</td><td>{{ p.department }}</td><td>{{ p.status }}</td><td>{% if p.gate_status == 'RETURNED FOR REVISION' %}<span style="color:#991b1b;font-weight:600">Waiting for changes</span>{% elif p.gate_status == 'FORMATTED FOR HUMAN VERIFICATION' %}<span style="color:#166534">Ready for review</span>{% else %}<span class="muted">{{ p.gate_status }}</span>{% endif %}</td>
       <td>
         <a class="action-link primary" href="/supervisor/proposals/{{ p.id }}">Review</a>
         <form method="post" action="/supervisor/proposals/{{ p.id }}/decision" class="row">

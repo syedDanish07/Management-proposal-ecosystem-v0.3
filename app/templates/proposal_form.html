@@ -1,6 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Edit Proposal {{ p.id }}</h1>
+<div class="card" style="background:#eff6ff;border-color:#93c5fd">
+  <strong>What to do next:</strong>
+  answer all 10 questions (Mandatory ones must be filled). Add evidence if you have it. Then click <em>Submit for review</em>, and after submitting click <em>Run AI processing</em>.
+  <a href="/help">Need help?</a>
+</div>
 {% if p.status in ['Draft', 'Needs Revision', 'Clarification Required'] %}
 <form method="post" action="/proposals/{{ p.id }}/submit" style="margin-bottom:12px" data-confirm="Submit this proposal for supervisor review? You will not be able to edit it while it is under review.">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
