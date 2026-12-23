@@ -18,6 +18,21 @@
 <p style="margin-top:8px"><a href="/proposals/{{ p.id }}/ai-result">View AI processing result</a></p>
 {% endif %}
 {% if request.query_params.get('saved') %}<div class="flash">Saved.</div>{% endif %}
+{% set total = rows|length %}
+{% set answered = rows|selectattr('answer')|list|length %}
+{% set with_ev = rows|selectattr('evidence')|list|length %}
+{% set missing = [] %}
+{% for r in rows %}{% if r.requirement_type == 'Mandatory' and not r.answer %}{% set _ = missing.append(r.code) %}{% endif %}{% endfor %}
+<div class="summary-strip">
+  <div class="stat"><span>Answered</span><b>{{ answered }} / {{ total }}</b></div>
+  <div class="stat"><span>With evidence</span><b>{{ with_ev }}</b></div>
+  <div class="stat"><span>Missing mandatory</span><b class="{% if missing %}pill-red{% else %}pill-green{% endif %}">{{ missing|length }}</b></div>
+  <div class="stat"><span>Can submit?</span>
+    {% if p.status in ['Draft','Needs Revision','Clarification Required'] %}
+      {% if missing %}<b class="pill-red">No — {{ missing|join(', ') }}</b>{% else %}<b class="pill-green">Yes</b>{% endif %}
+    {% else %}<b class="muted">Locked ({{ p.status }})</b>{% endif %}
+  </div>
+</div>
 <form method="post" action="/proposals/{{ p.id }}/edit">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div class="card">

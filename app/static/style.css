@@ -136,3 +136,22 @@ details[open] > div { box-shadow: var(--shadow); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+
+/* ⋮ action menu */
+details.menu { position: relative; display: inline-block; }
+details.menu > summary { list-style: none; cursor: pointer; padding: 4px 8px; border-radius: 6px; color: var(--muted); font-weight: 700; }
+details.menu > summary:hover { background: #eef2f7; color: var(--text); }
+details.menu > summary::-webkit-details-marker { display: none; }
+.menu-dropdown {
+  position: absolute; right: 0; top: 100%; margin-top: 4px; z-index: 30;
+  background: #fff; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  box-shadow: var(--shadow); min-width: 150px; padding: 6px;
+}
+.menu-dropdown a, .menu-dropdown button {
+  display: block; width: 100%; text-align: left; padding: 7px 10px;
+  border: none; background: none; border-radius: 6px; font: inherit; cursor: pointer;
+  color: var(--text); text-decoration: none;
+}
+.menu-dropdown a:hover, .menu-dropdown button:hover { background: #f1f5f9; }
+.menu-dropdown .danger { color: var(--danger); }
