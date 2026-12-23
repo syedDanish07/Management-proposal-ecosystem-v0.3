@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Notifications</h1>
+<div class="card">
+  {% for n in rows %}
+    <p>
+      <strong>{{ n.kind }}</strong> — {{ n.message }}
+      <span class="muted">({{ n.created_at }})</span>
+    </p>
+  {% else %}
+    <p class="muted">No notifications yet.</p>
+  {% endfor %}
+</div>
+{% endblock %}

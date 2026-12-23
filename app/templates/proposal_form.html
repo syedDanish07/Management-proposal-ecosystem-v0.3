@@ -1,6 +1,15 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Edit Proposal {{ p.id }}</h1>
+{% if p.status in ['Draft', 'Needs Revision', 'Clarification Required'] %}
+<form method="post" action="/proposals/{{ p.id }}/submit" style="margin-bottom:12px" onsubmit="return confirm('Submit this proposal for supervisor review? You will not be able to edit it while it is under review.')">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button class="btn" type="submit">Submit for review</button>
+  <span class="muted" style="margin-left:8px">Current status: {{ p.status }}</span>
+</form>
+{% else %}
+<p class="muted">Status: <strong>{{ p.status }}</strong> — editing is locked.</p>
+{% endif %}
 {% if request.query_params.get('saved') %}<div class="flash">Saved.</div>{% endif %}
 <form method="post" action="/proposals/{{ p.id }}/edit">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

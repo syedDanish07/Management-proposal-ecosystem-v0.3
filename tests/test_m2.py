@@ -1,0 +1,105 @@
+"""Milestone 2 tests — submit gate, lock, decisions, notifications, revision loop."""
+import os
+import re
+import tempfile
+from pathlib import Path
+
+TMP_DB = Path(tempfile.gettempdir()) / "mpe_m2_test.db"
+if TMP_DB.exists():
+    TMP_DB.unlink()
+os.environ["MPE_DB_PATH"] = str(TMP_DB)
+os.environ["SEED_DEMO_DATA"] = "true"
+
+from fastapi.testclient import TestClient  # noqa: E402
+from app.main import app  # noqa: E402
+from app.database import get_db  # noqa: E402
+
+
+def csrf_from(html: str) -> str:
+    m = re.search(r'name="csrf_token" value="([^"]+)"', html)
+    assert m, "csrf token not found"
+    return m.group(1)
+
+
+def login(client, email, password):
+    r = client.get("/login")
+    tok = csrf_from(r.text)
+    r = client.post("/login", data={"email": email, "password": password, "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303, r.text[:200]
+
+
+def logout(client):
+    for url in ("/employee", "/supervisor", "/admin", "/notifications"):
+        r = client.get(url, follow_redirects=False)
+        if r.status_code == 200 and "csrf_token" in r.text:
+            tok = csrf_from(r.text)
+            client.post("/logout", data={"csrf_token": tok}, follow_redirects=False)
+            return
+
+
+def fill_all(client, pid, na_req05=False):
+    tok = csrf_from(client.get(f"/proposals/{pid}/edit").text)
+    data = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
+    for i in range(1, 11):
+        data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+    if na_req05:
+        data["ans_REQ-05"] = "N/A"
+    return client.post(f"/proposals/{pid}/edit", data=data, follow_redirects=False)
+
+
+def test_submit_blocked_when_mandatory_missing():
+    with TestClient(app) as c:
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        tok = csrf_from(c.get("/employee").text)
+        r = c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 400, f"expected 400 when mandatory missing, got {r.status_code}"
+
+
+def test_submit_success_and_lock_and_notify_supervisor():
+    with TestClient(app) as c:
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        fill_all(c, "PRP-DEMO0001")
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        r = c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 303
+        conn = get_db()
+        st = conn.execute("SELECT status FROM proposals WHERE id='PRP-DEMO0001'").fetchone()["status"]
+        conn.close()
+        assert st == "Submitted"
+        # editing locked
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        r = c.post("/proposals/PRP-DEMO0001/edit", data={"csrf_token": tok, "title": "hack"}, follow_redirects=False)
+        assert r.status_code == 409
+        logout(c)
+
+        # supervisor has a notification
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        page = c.get("/notifications").text
+        assert "PRP-DEMO0001" in page
+
+
+def test_supervisor_decision_notifies_owner_and_revision_allows_edit():
+    with TestClient(app) as c:
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        tok = csrf_from(c.get("/supervisor").text)
+        r = c.post("/supervisor/proposals/PRP-DEMO0001/decision",
+                   data={"decision": "Needs Revision", "comments": "Add cost evidence", "csrf_token": tok},
+                   follow_redirects=False)
+        assert r.status_code == 303
+        logout(c)
+
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        page = c.get("/notifications").text
+        assert "Needs Revision" in page
+        # now editable again
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        r = c.post("/proposals/PRP-DEMO0001/edit", data={"csrf_token": tok, "title": "Demo: Office Supplies Process Review", "ans_REQ-01": "Revised"}, follow_redirects=False)
+        assert r.status_code == 303
+
+
+def test_other_employee_cannot_submit():
+    with TestClient(app) as c:
+        login(c, "employee2@companya.example", "DemoEmp2!2026")
+        tok = csrf_from(c.get("/employee").text)
+        r = c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 403

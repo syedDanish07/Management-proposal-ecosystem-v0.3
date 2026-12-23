@@ -99,11 +99,26 @@ CREATE TABLE IF NOT EXISTS evidence (
     uploaded_at TEXT NOT NULL
 );
 
+
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    proposal_id TEXT,
+    kind TEXT NOT NULL,
+    message TEXT NOT NULL,
+    is_read INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
 """
 
 
 def init_db():
     conn = get_db()
     conn.executescript(SCHEMA)
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(proposals)").fetchall()]
+    if "submitted_at" not in cols:
+        conn.execute("ALTER TABLE proposals ADD COLUMN submitted_at TEXT")
     conn.commit()
     return conn

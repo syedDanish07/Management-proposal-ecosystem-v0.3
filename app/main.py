@@ -186,6 +186,7 @@ def supervisor_decision(proposal_id: str, request: Request, decision: str = Form
     )
     new_status = "Verified" if decision.startswith("Verified") else ("Needs Revision" if decision == "Needs Revision" else "Clarification Required")
     conn.execute("UPDATE proposals SET status=? WHERE id=?", (new_status, proposal_id))
+    notify(conn, p["owner_id"], proposal_id, "DECISION", f"Decision on {proposal_id}: {decision}. {comments.strip()}")
     audit(conn, user["id"], "REVIEW_DECISION", "proposal", proposal_id, decision)
     conn.close()
     return RedirectResponse("/supervisor", status_code=303)
@@ -286,6 +287,8 @@ async def save_proposal(proposal_id: str, request: Request):
     p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
     if not p or p["owner_id"] != user["id"]:
         conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
+    if p["status"] in ("Submitted", "Verified"):
+        conn.close(); raise HTTPException(status_code=409, detail="Proposal is locked while under review or after verification")
     title = str(form.get("title", "")).strip() or p["title"]
     conn.execute("UPDATE proposals SET title=? WHERE id=?", (title, proposal_id))
     reqs = [r["code"] for r in conn.execute("SELECT code FROM requirement_definitions").fetchall()]
@@ -360,3 +363,69 @@ def delete_evidence(proposal_id: str, eid: int, request: Request, csrf_token: st
     audit(conn, user["id"], "DELETE_EVIDENCE", "proposal", proposal_id, str(eid))
     conn.close()
     return RedirectResponse(f"/proposals/{proposal_id}/edit?saved=1", status_code=303)
+
+def notify(conn, user_id, proposal_id, kind, message):
+    conn.execute(
+        "INSERT INTO notifications (user_id, proposal_id, kind, message, is_read, created_at) VALUES (?,?,?,?,0,?)",
+        (user_id, proposal_id, kind, message, utcnow()),
+    )
+
+
+def _validate_for_submit(conn, proposal_id):
+    reqs = [dict(r) for r in conn.execute("SELECT * FROM requirement_definitions ORDER BY code").fetchall()]
+    answers = {r["req_code"]: r["answer"] for r in conn.execute(
+        "SELECT req_code, answer FROM proposal_answers WHERE proposal_id=?", (proposal_id,)
+    ).fetchall()}
+    ev = {r["req_code"]: r["n"] for r in conn.execute(
+        "SELECT req_code, COUNT(*) AS n FROM evidence WHERE proposal_id=? GROUP BY req_code", (proposal_id,)
+    ).fetchall()}
+    missing_mandatory = []
+    warnings = []
+    for r in reqs:
+        code = r["code"]
+        ans = (answers.get(code) or "").strip()
+        if r["requirement_type"] == "Mandatory" and not ans:
+            missing_mandatory.append(code)
+        elif ans and ans.upper() != "N/A" and ev.get(code, 0) == 0:
+            warnings.append(code)
+    return missing_mandatory, warnings
+
+
+@app.post("/proposals/{proposal_id}/submit")
+def submit_proposal(proposal_id: str, request: Request, csrf_token: str = Form(...)):
+    check_csrf(request, csrf_token)
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["employee"])
+    p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
+    if not p or p["owner_id"] != user["id"]:
+        conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
+    if p["status"] not in ("Draft", "Needs Revision", "Clarification Required"):
+        conn.close(); raise HTTPException(status_code=409, detail="Proposal is not in an editable state")
+    missing, warnings = _validate_for_submit(conn, proposal_id)
+    if missing:
+        conn.close()
+        raise HTTPException(status_code=400, detail=f"Cannot submit: mandatory requirements missing: {', '.join(missing)}")
+    conn.execute("UPDATE proposals SET status='Submitted', submitted_at=? WHERE id=?", (utcnow(), proposal_id))
+    reviewers = conn.execute("SELECT id FROM users WHERE role='supervisor' AND active=1").fetchall()
+    for rv in reviewers:
+        notify(conn, rv["id"], proposal_id, "SUBMITTED", f"Proposal {proposal_id} ({p['title']}) submitted for review.")
+    audit(conn, user["id"], "SUBMIT_PROPOSAL", "proposal", proposal_id, "warnings: " + (",".join(warnings) if warnings else "none"))
+    conn.close()
+    return RedirectResponse("/employee", status_code=303)
+
+
+@app.get("/notifications")
+def notifications_page(request: Request):
+    conn = get_db()
+    user = get_current_user(request, conn)
+    if not user:
+        conn.close()
+        return RedirectResponse("/login", status_code=303)
+    rows = [dict(r) for r in conn.execute(
+        "SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50", (user["id"],)
+    ).fetchall()]
+    conn.execute("UPDATE notifications SET is_read=1 WHERE user_id=?", (user["id"],))
+    conn.commit()
+    conn.close()
+    return render(request, "notifications.html", "Notifications", user=user, rows=rows)
