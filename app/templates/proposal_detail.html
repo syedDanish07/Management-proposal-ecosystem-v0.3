@@ -7,6 +7,12 @@
   <p><strong>Owner:</strong> {{ p.display_name }} ({{ p.email }})</p>
   <p><strong>Status:</strong> {{ p.status }}</p>
   <p><strong>Assigned reviewer:</strong> {{ p.reviewer_name or 'Unassigned' }}</p>
+  <p>
+    <strong>Documents:</strong>
+    <a href="/proposals/{{ p.id }}/document.pdf">Download PDF</a> ·
+    <a href="/proposals/{{ p.id }}/document.docx">Download DOCX</a>
+    {% if p.status == 'Verified' %}<span class="badge role-employee">VERIFIED</span>{% else %}<span class="muted">DRAFT — NOT VERIFIED</span>{% endif %}
+  </p>
 </div>
 <div class="card">
   <h3>Review decisions</h3>

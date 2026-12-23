@@ -196,6 +196,17 @@ CREATE TABLE IF NOT EXISTS skill_file_versions (
     created_at TEXT NOT NULL
 );
 
+
+
+CREATE TABLE IF NOT EXISTS document_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    proposal_id TEXT NOT NULL REFERENCES proposals(id) ON DELETE CASCADE,
+    review_id INTEGER,
+    pdf_path TEXT NOT NULL,
+    docx_path TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 """
 
 

@@ -8,6 +8,22 @@
   <p><strong>Status:</strong> {{ p.status }}</p>
   <p><strong>Submitted:</strong> {{ p.submitted_at or '—' }}</p>
   <p><a href="/supervisor">← Back to queue</a></p>
+  <p><strong>Documents:</strong>
+    <a href="/proposals/{{ p.id }}/document.pdf">Download PDF</a> ·
+    <a href="/proposals/{{ p.id }}/document.docx">Download DOCX</a>
+  </p>
+</div>
+
+<div class="card">
+  <p><strong>AI verification gate (SIMULATED):</strong>
+    {% if gate_status == 'RETURNED FOR REVISION' %}
+      <span style="color:#991b1b;font-weight:600">RETURNED FOR REVISION — awaiting employee revision; decision cannot be recorded yet</span>
+    {% elif gate_status == 'FORMATTED FOR HUMAN VERIFICATION' %}
+      <span style="color:#166534;font-weight:600">FORMATTED FOR HUMAN VERIFICATION</span>
+    {% else %}
+      <span class="muted">{{ gate_status }}</span>
+    {% endif %}
+  </p>
 </div>
 
 {% for r in rows %}

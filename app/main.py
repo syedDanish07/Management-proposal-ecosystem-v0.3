@@ -3,7 +3,7 @@ import secrets
 import shutil
 from pathlib import Path
 from fastapi import FastAPI, Request, Form, HTTPException, UploadFile, File
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from app.config import settings
@@ -203,6 +203,20 @@ def supervisor_decision(proposal_id: str, request: Request, decision: str = Form
     new_status = "Verified" if decision.startswith("Verified") else ("Needs Revision" if decision == "Needs Revision" else "Clarification Required")
     conn.execute("UPDATE proposals SET status=? WHERE id=?", (new_status, proposal_id))
     notify(conn, p["owner_id"], proposal_id, "DECISION", f"Decision on {proposal_id}: {decision}. {comments.strip()}")
+    if decision.startswith("Verified"):
+        from app.services.documents import _collect, to_pdf, to_docx
+        conn.commit()
+        data_obj = _collect(conn, proposal_id)
+        sdir = _snapshot_dir()
+        import secrets as _secrets
+        token = _secrets.token_hex(6)
+        pdf_name = f"{proposal_id}_{token}.pdf"
+        docx_name = f"{proposal_id}_{token}.docx"
+        (sdir / pdf_name).write_bytes(to_pdf(data_obj))
+        (sdir / docx_name).write_bytes(to_docx(data_obj))
+        rev_id = conn.execute("SELECT id FROM reviews WHERE proposal_id=? ORDER BY id DESC LIMIT 1", (proposal_id,)).fetchone()["id"]
+        conn.execute("INSERT INTO document_snapshots (proposal_id, review_id, pdf_path, docx_path, created_at) VALUES (?,?,?,?,?)",
+                     (proposal_id, rev_id, pdf_name, docx_name, utcnow()))
     audit(conn, user["id"], "REVIEW_DECISION", "proposal", proposal_id, decision)
     conn.close()
     return RedirectResponse("/supervisor", status_code=303)
@@ -698,3 +712,54 @@ def admin_skill_file_activate(vid: int, request: Request, csrf_token: str = Form
     audit(conn, user["id"], "ACTIVATE_SKILL_VERSION", "skill_file", row["filename"], row["version_label"])
     conn.commit(); conn.close()
     return RedirectResponse("/admin/skill-files", status_code=303)
+
+def _snapshot_dir():
+    d = settings.PRIVATE_UPLOADS_DIR / "snapshots"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _latest_snapshot(conn, proposal_id):
+    return conn.execute(
+        "SELECT * FROM document_snapshots WHERE proposal_id=? ORDER BY id DESC LIMIT 1", (proposal_id,)
+    ).fetchone()
+
+
+def _serve_doc(proposal_id, request, fmt):
+    from app.services.documents import _collect, to_pdf, to_docx
+    conn = get_db()
+    user = get_current_user(request, conn)
+    if not user:
+        conn.close(); return RedirectResponse("/login", status_code=303)
+    p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
+    if not p:
+        conn.close(); raise HTTPException(status_code=404, detail="Proposal not found")
+    if user["role"] == "employee" and p["owner_id"] != user["id"]:
+        conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
+    snap = _latest_snapshot(conn, proposal_id) if p["status"] == "Verified" else None
+    if snap:
+        path = settings.PRIVATE_UPLOADS_DIR / "snapshots" / (snap["pdf_path"] if fmt == "pdf" else snap["docx_path"])
+        conn.close()
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="Snapshot file missing")
+        data = path.read_bytes()
+    else:
+        data_obj = _collect(conn, proposal_id)
+        conn.close()
+        data = to_pdf(data_obj) if fmt == "pdf" else to_docx(data_obj)
+    if fmt == "pdf":
+        return Response(content=data, media_type="application/pdf",
+                        headers={"Content-Disposition": f'inline; filename="{proposal_id}.pdf"'})
+    return Response(content=data,
+                    media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": f'attachment; filename="{proposal_id}.docx"'})
+
+
+@app.get("/proposals/{proposal_id}/document.pdf")
+def proposal_pdf(proposal_id: str, request: Request):
+    return _serve_doc(proposal_id, request, "pdf")
+
+
+@app.get("/proposals/{proposal_id}/document.docx")
+def proposal_docx(proposal_id: str, request: Request):
+    return _serve_doc(proposal_id, request, "docx")
