@@ -204,3 +204,17 @@ details.menu > summary::-webkit-details-marker { display: none; }
   input, select, textarea { font-size: 16px; }
   .menu-dropdown { right: auto; left: 0; }
 }
+
+
+/* admin section nav */
+.admin-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 18px; }
+.admin-nav a {
+  display: inline-flex; align-items: center;
+  padding: 8px 14px; border-radius: 999px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border);
+  font-weight: 600; font-size: .88rem; text-decoration: none;
+  box-shadow: var(--shadow);
+  transition: background .15s ease, border-color .15s ease, transform .1s ease;
+}
+.admin-nav a:hover { background: #eef2f7; border-color: #cbd5e1; transform: translateY(-1px); text-decoration: none; }
