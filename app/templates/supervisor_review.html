@@ -7,10 +7,10 @@
   <p><strong>Department:</strong> {{ p.owner_dept }}</p>
   <p><strong>Status:</strong> {{ p.status }}</p>
   <p><strong>Submitted:</strong> {{ p.submitted_at or '—' }}</p>
-  <p><a href="/supervisor">← Back to queue</a></p>
+  <p><a class="action-link" href="/supervisor">← Back to queue</a></p>
   <p><strong>Documents:</strong>
-    <a href="/proposals/{{ p.id }}/document.pdf">Download PDF</a> ·
-    <a href="/proposals/{{ p.id }}/document.docx">Download DOCX</a>
+    <a class="action-link" href="/proposals/{{ p.id }}/document.pdf">Download PDF</a> ·
+    <a class="action-link" href="/proposals/{{ p.id }}/document.docx">Download DOCX</a>
   </p>
 </div>
 

@@ -167,3 +167,18 @@ details.menu > summary::-webkit-details-marker { display: none; }
 .btn-ghost:hover { background: #e2e8f0; }
 .btn-danger { background: var(--danger); }
 .btn-danger:hover { background: #991b1b; }
+
+
+/* action links — look like subtle buttons, not plain text */
+.action-link {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 12px; border-radius: 8px;
+  background: #eef2f7; color: var(--text);
+  font-weight: 600; font-size: .88rem; text-decoration: none;
+  border: 1px solid var(--border);
+  transition: background .15s ease, border-color .15s ease;
+}
+.action-link:hover { background: #e2e8f0; text-decoration: none; }
+.action-link.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+.action-link.primary:hover { background: var(--primary-hover); }
+.action-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
