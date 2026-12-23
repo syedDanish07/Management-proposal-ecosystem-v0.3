@@ -137,3 +137,31 @@ def test_supervisor_can_view_review_page_with_answers_and_evidence():
         login(c, "employee1@companya.example", "DemoEmp1!2026")
         r = c.get("/supervisor/proposals/PRP-DEMO0001")
         assert r.status_code == 403
+
+
+def test_notifications_unread_count_api():
+    with TestClient(app) as c:
+        # unauthenticated -> 0
+        r = c.get("/api/notifications/unread-count")
+        assert r.status_code == 200
+        assert r.json()["count"] == 0
+
+        # supervisor has an unread notification after employee submits
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        fill_all(c, "PRP-DEMO0001")
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        logout(c)
+
+        r = c.get("/login"); tok = csrf_from(r.text)
+        c.post("/login", data={"email": "supervisor1@companya.example", "password": "DemoSup1!2026", "csrf_token": tok}, follow_redirects=False)
+        r = c.get("/api/notifications/unread-count")
+        assert r.status_code == 200
+        assert r.json()["count"] >= 1
+
+        # employee2 has no unread notifications
+        logout(c)
+        login(c, "employee2@companya.example", "DemoEmp2!2026")
+        r = c.get("/api/notifications/unread-count")
+        assert r.status_code == 200
+        assert r.json()["count"] == 0

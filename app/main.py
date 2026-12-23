@@ -830,3 +830,16 @@ def admin_analytics_page(request: Request):
                   users_by_role=users_by_role, recent=recent,
                   kb_docs=kb_docs, kb_versions=kb_versions,
                   skill_versions=skill_versions, skill_active=skill_active)
+
+@app.get("/api/notifications/unread-count")
+def api_notifications_unread_count(request: Request):
+    conn = get_db()
+    user = get_current_user(request, conn)
+    if not user:
+        conn.close()
+        return {"count": 0}
+    n = conn.execute(
+        "SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND is_read=0", (user["id"],)
+    ).fetchone()["n"]
+    conn.close()
+    return {"count": n}
