@@ -527,9 +527,14 @@ def ai_result_page(proposal_id: str, request: Request):
     import json
     checklist = json.loads(report["checklist_json"]) if report and report["checklist_json"] else {}
     directives = json.loads(report["directives_json"]) if report and report["directives_json"] else []
+    from app.services.markdown import render_markdown
+    draft_html = render_markdown(drafts[0]["content"]) if drafts else ""
+    maj = sum(1 for f in findings if f["severity"] == "MAJ")
+    minr = sum(1 for f in findings if f["severity"] == "MIN")
     return render(request, "ai_result.html", f"AI result {proposal_id}", user=user, p=dict(p),
                   drafts=drafts, latest=latest, findings=findings,
-                  report=dict(report) if report else None, checklist=checklist, directives=directives)
+                  report=dict(report) if report else None, checklist=checklist, directives=directives,
+                  draft_html=draft_html, maj=maj, minr=minr)
 
 @app.get("/admin/users")
 def admin_users_page(request: Request):
