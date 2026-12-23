@@ -44,7 +44,10 @@
 
 <div class="card">
   <h2>What to do next</h2>
-  {% if report and report.gate_status == 'RETURNED FOR REVISION' %}
+  {% if p.status == 'Verified' %}
+  <p class="pill-green">Verified by supervisor.</p>
+  <p>This proposal has been verified. Use the PDF / DOCX links below to view or download the final verified snapshot.</p>
+  {% elif report and report.gate_status == 'RETURNED FOR REVISION' %}
   <p class="pill-red">Return for revision.</p>
   <p>Fix the major issue(s) above, save your answers, and resubmit. The supervisor cannot record a decision until the gate allows it.</p>
   {% elif report and report.gate_status == 'FORMATTED FOR HUMAN VERIFICATION' %}
