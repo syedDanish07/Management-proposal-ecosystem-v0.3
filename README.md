@@ -1,20 +1,17 @@
-# Company A — Management Proposal Ecosystem (Milestone 0)
+# Company A — Management Proposal Ecosystem
 
-**This is a personal internship training project.** It is not an official Yayasan Sarawak system and is not commissioned, approved, endorsed, or intended for official deployment by Yayasan Sarawak. "Company A" is a fictional organisation used for training and demonstration. All accounts, names, departments and proposals are fictional.
+**Personal internship training project.** Not an official Yayasan Sarawak system. Company A is fictional. All accounts, data and proposals are fictional and for training/demonstration only.
 
-**Current status:** Milestone 0 — working foundation (`v0.1.0-m0`).
+## What is implemented
 
-## What works in Milestone 0
-
-- FastAPI web application with server-rendered pages and SQLite persistence
-- Session authentication (PBKDF2-SHA256 password hashing, signed HTTPOnly cookie, CSRF tokens)
-- Server-side role-based access control for Employee, Supervisor and Administrator
-- Employee: create a draft proposal, view own proposals, open own proposal detail
-- Supervisor: review queue, record a review decision with comments
-- Administrator: view users, skill-file SHA-256 hashes, methodology note and audit log
-- Original Skill Files copied byte-for-byte into `resources/skill_files/` (originals untouched in `reference/`)
-- Knowledge Base kept separate from Skill Files and currently empty (content not yet supplied)
-- Automated tests for M0 (6 tests)
+- **Authentication & RBAC** — session login (PBKDF2-SHA256, signed HTTPOnly cookie, CSRF), server-enforced roles: Employee, Supervisor, Administrator
+- **Employee** — create proposals, REQ-01–REQ-10 intake form with per-requirement status, save drafts, evidence upload (private) and links, submit for review, revision loop, soft-delete with 3-dot menu and confirmation, in-app notifications
+- **Supervisor** — review queue with AI gate status, full review page (answers, evidence, prior decisions), three decisions (Verified / Needs Revision / Insufficient Supporting Evidence), revision and clarification loops
+- **AI pipeline (SIMULATED)** — Skill 01 draft → Skill 02 critique (MAJ/MIN) → Skill 03 verification gate, run manually on a Submitted proposal; outputs clearly labelled SIMULATED — NOT A REAL AI ASSESSMENT; pluggable provider interface; gate blocks supervisor decisions while awaiting revision
+- **Administrator** — users management, department→reviewer routing, Knowledge Base management with versions and provenance (separate from Skill Files), Skill File versioning (originals immutable, hash-verified), audit log
+- **Documents** — PDF and DOCX download; DRAFT — NOT VERIFIED banner until Verified; immutable verified snapshot (both formats) stored on Verified decision
+- **Backup / recovery** — scripts/backup.sh (DB + uploads + skill files + KB + reference, with SHA-256 manifest) and scripts/restore.sh; exercised: manifest all OK, restore completed, 29 tests passed after restore
+- **Docker** — Dockerfile and docker-compose.yml provided for internal LAN deployment (not exercised in Codespaces; verify on target machine)
 
 ## Setup (GitHub Codespaces or local Python 3.11+)
 
@@ -34,31 +31,23 @@ Open http://127.0.0.1:8000 locally, or the forwarded port 8000 URL in Codespaces
 | Supervisor | supervisor1@companya.example | DemoSup1!2026 |
 | Administrator | admin@companya.example | DemoAdmin!2026 |
 
-Set SEED_DEMO_DATA=false in .env to disable demo seeding. Change SECRET_KEY before any shared hosting.
-
-## Methodology notes
-
-- Governing system definition: FPPT has five components — Financial, Political, Physical readiness, Time, Testing.
-- The original Skill Files describe FPPT with four components and place Testing under OSIT. Originals are preserved unchanged; the discrepancy is recorded in the database and shown on the Administrator dashboard.
-- OSIT and FPPT remain provisional pending supervisor confirmation.
-
 ## Repository layout
 
-- reference/ — unmodified original source materials (build prompt, workbook, three Skill Files)
+- reference/ — unmodified originals (build prompt, workbook, three Skill Files)
 - resources/skill_files/ — byte-for-byte working copies of the three Skill Files
 - resources/source_documents/ — copies of the original prompt and workbook
-- resources/knowledge_base/ — separate Knowledge Base store (currently empty)
-- app/ — FastAPI application (config, database, security, services, templates, static)
-- tests/ — automated tests
-- data/ — SQLite database (runtime, not committed)
-- private_uploads/ — private file storage (runtime, not committed)
-- migrations/, scripts/ — reserved for later milestones
+- resources/knowledge_base/ — separate KB store (content supplied by admin)
+- app/ — FastAPI application (config, database, security, services, ai, templates, static)
+- scripts/ — backup.sh, restore.sh
+- docs/ — persistence-and-recovery.md, deployment.md
+- tests/ — automated tests (29 passing)
+- data/, private_uploads/ — runtime data (not committed)
 
-## Not yet implemented (pending)
+## Honest status
 
-- Milestone 1: full REQ-01–REQ-10 intake form, draft editing, evidence uploads
-- Milestone 2: clarification/revision loop, in-app notifications
-- Milestone 3: clearly-labelled simulated AI provider running the original Skill Files
-- Milestone 4: admin user management, reviewer routing, Knowledge Base management
-- Milestone 5: PDF and DOCX document generation
-- Milestone 6: backup/recovery, Docker, deployment
+- Simulated: AI pipeline outputs (SIMULATED — NOT A REAL AI ASSESSMENT).
+- Not exercised: Docker build/run (provided, to verify on target machine).
+- Knowledge Base: management UI built; actual KB content not supplied.
+- Real AI provider: interface ready; only the simulated provider is implemented.
+- Email notifications: in-app only; email is a future extension.
+- PostgreSQL: schema is SQLite; a future switch would keep the same schema and add a migration step.

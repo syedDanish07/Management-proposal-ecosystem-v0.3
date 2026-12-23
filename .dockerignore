@@ -1,0 +1,8 @@
+.git
+__pycache__/
+.pytest_cache/
+.venv/
+backups/
+data/*.db
+private_uploads/*
+!private_uploads/.gitkeep

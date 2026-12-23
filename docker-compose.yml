@@ -1,0 +1,15 @@
+services:
+  web:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: production
+      SECRET_KEY: change-me-before-any-shared-use
+      SEED_DEMO_DATA: "true"
+      MPE_DB_PATH: data/proposal_ecosystem.db
+    volumes:
+      - ./data:/app/data
+      - ./private_uploads:/app/private_uploads
+      - ./resources:/app/resources
+      - ./reference:/app/reference

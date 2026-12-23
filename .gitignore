@@ -19,3 +19,4 @@ private_uploads/*
 # OS / editor
 .DS_Store
 *.swp
+backups/
