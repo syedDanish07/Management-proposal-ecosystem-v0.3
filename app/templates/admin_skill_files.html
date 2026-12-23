@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Skill Files</h1>
+<p><a href="/admin">← Back to admin</a></p>
+<p class="muted">Originals are read-only and hash-verified. Adding a new version never changes the originals. The pipeline uses the active version if one is set; otherwise it uses the original.</p>
+
+<div class="card">
+  <h3>Original Skill Files (read-only)</h3>
+  <table>
+    <tr><th>Filename</th><th>Version</th><th>SHA-256</th><th>Loaded</th></tr>
+    {% for o in originals %}
+    <tr>
+      <td>{{ o.filename }}</td><td>{{ o.version }}</td>
+      <td style="font-family:monospace;font-size:11px">{{ o.sha256[:16] }}…</td>
+      <td>{{ o.loaded_at }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h3>Add a new version</h3>
+  <form method="post" action="/admin/skill-files/version">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Filename (must match an original)</label>
+    <input name="filename" required placeholder="e.g. management_proposal_v0_1.md">
+    <label>Version label</label>
+    <input name="version_label" required placeholder="e.g. v0.2">
+    <label>Change note</label>
+    <input name="note" placeholder="e.g. Head of IT sign-off">
+    <label>Content</label>
+    <textarea name="content" rows="10" required></textarea>
+    <button class="btn" type="submit">Add version</button>
+  </form>
+</div>
+
+<div class="card">
+  <h3>Versions</h3>
+  <table>
+    <tr><th>Filename</th><th>Version</th><th>Note</th><th>By</th><th>When</th><th>Active</th><th></th></tr>
+    {% for v in versions %}
+    <tr>
+      <td>{{ v.filename }}</td><td>{{ v.version_label }}</td><td>{{ v.note or '' }}</td>
+      <td>{{ v.created_by_name or '—' }}</td><td>{{ v.created_at }}</td>
+      <td>{% if v.is_active %}<strong>Yes</strong>{% else %}No{% endif %}</td>
+      <td>
+        {% if not v.is_active %}
+        <form method="post" action="/admin/skill-files/version/{{ v.id }}/activate" style="display:inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="btn-link" type="submit">Activate</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">No extra versions yet — originals are in use.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

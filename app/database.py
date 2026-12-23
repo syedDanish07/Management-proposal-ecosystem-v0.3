@@ -183,6 +183,19 @@ CREATE TABLE IF NOT EXISTS jobs (
     created_at TEXT NOT NULL
 );
 
+
+
+CREATE TABLE IF NOT EXISTS skill_file_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    filename TEXT NOT NULL,
+    version_label TEXT NOT NULL,
+    content TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    is_active INTEGER NOT NULL DEFAULT 0,
+    created_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL
+);
+
 """
 
 

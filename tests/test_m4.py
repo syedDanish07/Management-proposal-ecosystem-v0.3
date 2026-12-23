@@ -107,3 +107,39 @@ def test_kb_create_and_version_separate_from_skill_files():
         assert len(rows) == 3
         for row in rows:
             assert sha256_file(settings.SKILL_FILES_DIR / row["filename"]) == row["sha256"]
+
+
+def test_skill_file_version_add_activate_and_originals_unchanged():
+    with TestClient(app) as c:
+        login(c, "admin@companya.example", "DemoAdmin!2026")
+        assert c.get("/admin/skill-files").status_code == 200
+        tok = csrf_from(c.get("/admin/skill-files").text)
+        r = c.post("/admin/skill-files/version", data={
+            "csrf_token": tok,
+            "filename": "management_proposal_v0_1.md",
+            "version_label": "v0.2-test",
+            "note": "test version",
+            "content": "TEST ACTIVE VERSION CONTENT",
+        }, follow_redirects=False)
+        assert r.status_code == 303
+        conn = get_db()
+        vid = conn.execute("SELECT id FROM skill_file_versions WHERE version_label='v0.2-test'").fetchone()["id"]
+        conn.close()
+        tok = csrf_from(c.get("/admin/skill-files").text)
+        r = c.post(f"/admin/skill-files/version/{vid}/activate", data={"csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 303
+        # loader now returns active content for that filename
+        from app.ai.skill_loader import load_skill_files
+        conn = get_db()
+        texts, _ = load_skill_files(conn)
+        conn.close()
+        assert texts["management_proposal_v0_1.md"] == "TEST ACTIVE VERSION CONTENT"
+        # originals unchanged (hashes still match)
+        conn = get_db()
+        rows = conn.execute("SELECT filename, sha256 FROM skill_files").fetchall()
+        conn.close()
+        for row in rows:
+            assert sha256_file(settings.SKILL_FILES_DIR / row["filename"]) == row["sha256"]
+        # non-admin blocked
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        assert c.get("/admin/skill-files").status_code == 403

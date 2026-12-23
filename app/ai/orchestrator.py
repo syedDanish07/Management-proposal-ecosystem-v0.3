@@ -10,7 +10,7 @@ def get_provider():
 
 
 def run_pipeline(conn, proposal_id: str) -> dict:
-    texts, combined_sha = load_skill_files()
+    texts, combined_sha = load_skill_files(conn)
     provider = get_provider()
 
     p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()

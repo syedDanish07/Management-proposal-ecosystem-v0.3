@@ -158,9 +158,21 @@ def supervisor_dashboard(request: Request):
     user = get_current_user(request, conn)
     require_role(user, ["supervisor"])
     proposals = [dict(r) for r in conn.execute("SELECT * FROM proposals ORDER BY created_at DESC").fetchall()]
+    for pr in proposals:
+        pr["gate_status"] = _latest_gate(conn, pr["id"]) or "Not run"
     reviews = [dict(r) for r in conn.execute("SELECT * FROM reviews ORDER BY created_at DESC LIMIT 20").fetchall()]
     conn.close()
     return render(request, "supervisor.html", "Review Queue", user=user, proposals=proposals, reviews=reviews)
+
+
+
+
+def _latest_gate(conn, proposal_id):
+    row = conn.execute(
+        "SELECT gate_status FROM verification_reports WHERE proposal_id=? ORDER BY draft_version DESC, id DESC LIMIT 1",
+        (proposal_id,),
+    ).fetchone()
+    return row["gate_status"] if row else None
 
 
 @app.post("/supervisor/proposals/{proposal_id}/decision")
@@ -177,6 +189,10 @@ def supervisor_decision(proposal_id: str, request: Request, decision: str = Form
     if not p:
         conn.close()
         raise HTTPException(status_code=404, detail="Proposal not found")
+    gate = _latest_gate(conn, proposal_id)
+    if gate == "RETURNED FOR REVISION":
+        conn.close()
+        raise HTTPException(status_code=409, detail="Proposal is awaiting revision: the AI verification gate returned it for revision. Employee must revise and resubmit before a decision can be recorded.")
     if p["assigned_reviewer_id"] is not None and p["assigned_reviewer_id"] != user["id"]:
         conn.close()
         raise HTTPException(status_code=403, detail="Forbidden: not assigned as reviewer for this proposal")
@@ -451,13 +467,14 @@ def supervisor_review_page(proposal_id: str, request: Request):
     if not p:
         conn.close(); raise HTTPException(status_code=404, detail="Proposal not found")
     rows = _load_form(conn, proposal_id)
+    gate_status = _latest_gate(conn, proposal_id) or "Not run"
     reviews = [dict(r) for r in conn.execute(
         "SELECT rv.*, u.display_name AS reviewer_name FROM reviews rv JOIN users u ON u.id=rv.reviewer_id "
         "WHERE rv.proposal_id=? ORDER BY rv.created_at DESC",
         (proposal_id,),
     ).fetchall()]
     conn.close()
-    return render(request, "supervisor_review.html", f"Review {proposal_id}", user=user, p=dict(p), rows=rows, reviews=reviews)
+    return render(request, "supervisor_review.html", f"Review {proposal_id}", user=user, p=dict(p), rows=rows, reviews=reviews, gate_status=gate_status)
 
 @app.post("/proposals/{proposal_id}/run-ai")
 def run_ai_processing(proposal_id: str, request: Request, csrf_token: str = Form(...)):
@@ -636,3 +653,48 @@ def admin_kb_view(doc_id: int, request: Request):
     versions = [dict(r) for r in conn.execute("SELECT * FROM kb_versions WHERE document_id=? ORDER BY version DESC", (doc_id,)).fetchall()]
     conn.close()
     return render(request, "admin_kb_view.html", f"KB {doc_id}", user=user, doc=dict(doc), versions=versions)
+
+@app.get("/admin/skill-files")
+def admin_skill_files_page(request: Request):
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["admin"])
+    originals = [dict(r) for r in conn.execute("SELECT * FROM skill_files ORDER BY filename").fetchall()]
+    versions = [dict(r) for r in conn.execute(
+        "SELECT v.*, u.display_name AS created_by_name FROM skill_file_versions v "
+        "LEFT JOIN users u ON u.id=v.created_by ORDER BY v.filename, v.id DESC"
+    ).fetchall()]
+    conn.close()
+    return render(request, "admin_skill_files.html", "Skill Files", user=user, originals=originals, versions=versions)
+
+
+@app.post("/admin/skill-files/version")
+def admin_skill_file_add_version(request: Request, filename: str = Form(...), version_label: str = Form(...),
+                                 content: str = Form(...), note: str = Form(""), csrf_token: str = Form(...)):
+    check_csrf(request, csrf_token)
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["admin"])
+    conn.execute(
+        "INSERT INTO skill_file_versions (filename, version_label, content, note, created_by, created_at) VALUES (?,?,?,?,?,?)",
+        (filename.strip(), version_label.strip(), content, note.strip(), user["id"], utcnow()),
+    )
+    audit(conn, user["id"], "ADD_SKILL_VERSION", "skill_file", filename.strip(), version_label.strip())
+    conn.commit(); conn.close()
+    return RedirectResponse("/admin/skill-files", status_code=303)
+
+
+@app.post("/admin/skill-files/version/{vid}/activate")
+def admin_skill_file_activate(vid: int, request: Request, csrf_token: str = Form(...)):
+    check_csrf(request, csrf_token)
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["admin"])
+    row = conn.execute("SELECT * FROM skill_file_versions WHERE id=?", (vid,)).fetchone()
+    if not row:
+        conn.close(); raise HTTPException(status_code=404, detail="Version not found")
+    conn.execute("UPDATE skill_file_versions SET is_active=0 WHERE filename=?", (row["filename"],))
+    conn.execute("UPDATE skill_file_versions SET is_active=1 WHERE id=?", (vid,))
+    audit(conn, user["id"], "ACTIVATE_SKILL_VERSION", "skill_file", row["filename"], row["version_label"])
+    conn.commit(); conn.close()
+    return RedirectResponse("/admin/skill-files", status_code=303)
