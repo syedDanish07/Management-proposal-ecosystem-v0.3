@@ -216,5 +216,8 @@ def init_db():
     cols = [r["name"] for r in conn.execute("PRAGMA table_info(proposals)").fetchall()]
     if "submitted_at" not in cols:
         conn.execute("ALTER TABLE proposals ADD COLUMN submitted_at TEXT")
+    vr_cols = [r["name"] for r in conn.execute("PRAGMA table_info(verification_reports)").fetchall()]
+    if "superseded" not in vr_cols:
+        conn.execute("ALTER TABLE verification_reports ADD COLUMN superseded INTEGER NOT NULL DEFAULT 0")
     conn.commit()
     return conn
