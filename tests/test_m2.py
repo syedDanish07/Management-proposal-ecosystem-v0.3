@@ -307,3 +307,42 @@ def test_resubmit_supersedes_gate_and_blocks_decision_until_ai_reruns():
             follow_redirects=False,
         )
         assert r.status_code == 303
+
+def test_needs_revision_supersedes_current_gate_report():
+    """When a supervisor records Needs Revision, the current verification report
+    must be superseded immediately, so the proposal sits with no current gate."""
+    with TestClient(app) as c:
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        fill_all(c, "PRP-DEMO0001")
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        r = c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 303
+        _run_ai_for(c, "PRP-DEMO0001")
+
+        conn = get_db()
+        gate = conn.execute(
+            "SELECT gate_status FROM verification_reports WHERE proposal_id=? AND superseded=0 "
+            "ORDER BY draft_version DESC, id DESC LIMIT 1",
+            ("PRP-DEMO0001",),
+        ).fetchone()["gate_status"]
+        conn.close()
+        assert gate == "FORMATTED FOR HUMAN VERIFICATION"
+
+        logout(c)
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        tok = csrf_from(c.get("/supervisor").text)
+        r = c.post(
+            "/supervisor/proposals/PRP-DEMO0001/decision",
+            data={"decision": "Needs Revision", "comments": "Please revise", "csrf_token": tok},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+
+        # The passing report that belonged to the rejected submission must now be superseded
+        conn = get_db()
+        active = conn.execute(
+            "SELECT COUNT(*) AS n FROM verification_reports WHERE proposal_id=? AND superseded=0",
+            ("PRP-DEMO0001",),
+        ).fetchone()["n"]
+        conn.close()
+        assert active == 0, f"expected no active gate report after Needs Revision, got {active}"

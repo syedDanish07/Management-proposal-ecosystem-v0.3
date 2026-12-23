@@ -222,6 +222,11 @@ def supervisor_decision(proposal_id: str, request: Request, decision: str = Form
     )
     new_status = "Verified" if decision.startswith("Verified") else ("Needs Revision" if decision == "Needs Revision" else "Clarification Required")
     conn.execute("UPDATE proposals SET status=? WHERE id=?", (new_status, proposal_id))
+    if not decision.startswith("Verified"):
+        conn.execute(
+            "UPDATE verification_reports SET superseded=1 WHERE proposal_id=? AND superseded=0",
+            (proposal_id,),
+        )
     notify(conn, p["owner_id"], proposal_id, "DECISION", f"Decision on {proposal_id}: {decision}. {comments.strip()}")
     if decision.startswith("Verified"):
         from app.services.documents import _collect, to_pdf, to_docx
