@@ -76,6 +76,29 @@ CREATE TABLE IF NOT EXISTS requirement_definitions (
     question TEXT NOT NULL,
     requirement_type TEXT NOT NULL
 );
+
+
+CREATE TABLE IF NOT EXISTS proposal_answers (
+    proposal_id TEXT NOT NULL REFERENCES proposals(id) ON DELETE CASCADE,
+    req_code TEXT NOT NULL,
+    answer TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (proposal_id, req_code)
+);
+
+CREATE TABLE IF NOT EXISTS evidence (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    proposal_id TEXT NOT NULL REFERENCES proposals(id) ON DELETE CASCADE,
+    req_code TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('file','link')),
+    label TEXT NOT NULL DEFAULT '',
+    link_url TEXT,
+    stored_name TEXT,
+    original_name TEXT,
+    uploaded_by INTEGER REFERENCES users(id),
+    uploaded_at TEXT NOT NULL
+);
+
 """
 
 

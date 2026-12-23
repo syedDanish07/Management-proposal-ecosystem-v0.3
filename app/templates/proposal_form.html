@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Edit Proposal {{ p.id }}</h1>
+{% if request.query_params.get('saved') %}<div class="flash">Saved.</div>{% endif %}
+<form method="post" action="/proposals/{{ p.id }}/edit">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="card">
+    <label for="title">Proposal title</label>
+    <input id="title" name="title" value="{{ p.title }}" required>
+  </div>
+  {% for r in rows %}
+  <div class="card">
+    <h3>{{ r.code }} — {{ r.question }}</h3>
+    <p class="muted">{{ r.framework }} · {{ r.requirement_type }} · Status: <strong>{{ r.status }}</strong></p>
+    <label>Your answer</label>
+    <textarea name="ans_{{ r.code }}" rows="4">{{ r.answer }}</textarea>
+    {% if r.evidence %}
+    <p class="muted"><strong>Evidence:</strong></p>
+    <ul>
+      {% for e in r.evidence %}
+      <li>{{ e.kind }}: {{ e.label or e.link_url }}
+        <form method="post" action="/proposals/{{ p.id }}/evidence/{{ e.id }}/delete" style="display:inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="btn-link" type="submit" style="color:#991b1b">remove</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  {% endfor %}
+  <button class="btn" type="submit">Save answers</button>
+</form>
+
+<div class="card">
+  <h3>Add evidence</h3>
+  <form method="post" action="/proposals/{{ p.id }}/evidence" enctype="multipart/form-data" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label>Requirement</label>
+      <select name="req_code">
+        {% for r in rows %}<option value="{{ r.code }}">{{ r.code }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label>File (optional)</label>
+      <input type="file" name="file">
+    </div>
+    <div>
+      <label>Link (optional)</label>
+      <input name="link_url" placeholder="https://...">
+    </div>
+    <button class="btn" type="submit">Add evidence</button>
+  </form>
+</div>
+{% endblock %}

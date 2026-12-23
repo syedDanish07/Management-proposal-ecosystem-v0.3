@@ -1,6 +1,8 @@
 """Company A — Management Proposal Ecosystem: FastAPI application."""
 import secrets
-from fastapi import FastAPI, Request, Form, HTTPException
+import shutil
+from pathlib import Path
+from fastapi import FastAPI, Request, Form, HTTPException, UploadFile, File
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -222,3 +224,142 @@ def delete_proposal(proposal_id: str, request: Request, csrf_token: str = Form(.
     audit(conn, user["id"], "DELETE_PROPOSAL", "proposal", proposal_id, p["title"])
     conn.close()
     return RedirectResponse("/employee", status_code=303)
+
+def _status_for(conn, proposal_id, req_code, req_type, answer):
+    has_answer = bool(answer and answer.strip())
+    is_na = has_answer and answer.strip().upper() == "N/A"
+    ev_count = conn.execute(
+        "SELECT COUNT(*) AS n FROM evidence WHERE proposal_id=? AND req_code=?",
+        (proposal_id, req_code),
+    ).fetchone()["n"]
+    if not has_answer:
+        return "Pending"
+    if is_na:
+        if req_type == "Conditional":
+            return "N/A for review" if ev_count > 0 else "N/A reason pending"
+        return "Input required"
+    if ev_count == 0:
+        return "Evidence Pending"
+    return "Ready for Review"
+
+
+def _load_form(conn, proposal_id):
+    reqs = [dict(r) for r in conn.execute("SELECT * FROM requirement_definitions ORDER BY code").fetchall()]
+    answers = {r["req_code"]: r["answer"] for r in conn.execute(
+        "SELECT req_code, answer FROM proposal_answers WHERE proposal_id=?", (proposal_id,)
+    ).fetchall()}
+    evidence = [dict(r) for r in conn.execute(
+        "SELECT * FROM evidence WHERE proposal_id=? ORDER BY req_code, id", (proposal_id,)
+    ).fetchall()]
+    rows = []
+    for r in reqs:
+        ans = answers.get(r["code"], "")
+        rows.append({
+            "code": r["code"], "framework": r["framework"], "question": r["question"],
+            "requirement_type": r["requirement_type"], "answer": ans,
+            "status": _status_for(conn, proposal_id, r["code"], r["requirement_type"], ans),
+            "evidence": [e for e in evidence if e["req_code"] == r["code"]],
+        })
+    return rows
+
+
+@app.get("/proposals/{proposal_id}/edit")
+def edit_proposal(proposal_id: str, request: Request):
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["employee"])
+    p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
+    if not p:
+        conn.close(); raise HTTPException(status_code=404, detail="Proposal not found")
+    if p["owner_id"] != user["id"]:
+        conn.close(); raise HTTPException(status_code=403, detail="Forbidden: not your proposal")
+    rows = _load_form(conn, proposal_id)
+    conn.close()
+    return render(request, "proposal_form.html", f"Edit {proposal_id}", user=user, p=dict(p), rows=rows)
+
+
+@app.post("/proposals/{proposal_id}/edit")
+async def save_proposal(proposal_id: str, request: Request):
+    form = await request.form()
+    csrf_token = form.get("csrf_token", "")
+    check_csrf(request, csrf_token)
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["employee"])
+    p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
+    if not p or p["owner_id"] != user["id"]:
+        conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
+    title = str(form.get("title", "")).strip() or p["title"]
+    conn.execute("UPDATE proposals SET title=? WHERE id=?", (title, proposal_id))
+    reqs = [r["code"] for r in conn.execute("SELECT code FROM requirement_definitions").fetchall()]
+    for code in reqs:
+        ans = str(form.get(f"ans_{code}", "")).strip()
+        conn.execute(
+            "INSERT INTO proposal_answers (proposal_id, req_code, answer, updated_at) VALUES (?,?,?,?) "
+            "ON CONFLICT(proposal_id, req_code) DO UPDATE SET answer=excluded.answer, updated_at=excluded.updated_at",
+            (proposal_id, code, ans, utcnow()),
+        )
+    audit(conn, user["id"], "SAVE_PROPOSAL", "proposal", proposal_id, "answers saved")
+    conn.close()
+    return RedirectResponse(f"/proposals/{proposal_id}/edit?saved=1", status_code=303)
+
+
+ALLOWED_EXT = {".pdf", ".docx", ".xlsx", ".xls", ".png", ".jpg", ".jpeg", ".txt", ".csv"}
+
+
+@app.post("/proposals/{proposal_id}/evidence")
+async def add_evidence(proposal_id: str, request: Request):
+    form = await request.form()
+    check_csrf(request, form.get("csrf_token", ""))
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["employee"])
+    p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
+    if not p or p["owner_id"] != user["id"]:
+        conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
+    req_code = str(form.get("req_code", "")).strip()
+    link_url = str(form.get("link_url", "")).strip()
+    upload = form.get("file")
+    now = utcnow()
+    if link_url:
+        conn.execute(
+            "INSERT INTO evidence (proposal_id, req_code, kind, label, link_url, uploaded_by, uploaded_at) VALUES (?,?,?,?,?,?,?)",
+            (proposal_id, req_code, "link", link_url, link_url, user["id"], now),
+        )
+    if upload is not None and getattr(upload, "filename", ""):
+        original = Path(upload.filename).name
+        ext = Path(original).suffix.lower()
+        if ext not in ALLOWED_EXT:
+            conn.close(); raise HTTPException(status_code=400, detail=f"File type not allowed: {ext}")
+        settings.PRIVATE_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+        stored = f"{proposal_id}_{secrets.token_hex(6)}{ext}"
+        dest = settings.PRIVATE_UPLOADS_DIR / stored
+        with dest.open("wb") as fh:
+            shutil.copyfileobj(upload.file, fh)
+        conn.execute(
+            "INSERT INTO evidence (proposal_id, req_code, kind, label, original_name, stored_name, uploaded_by, uploaded_at) VALUES (?,?,?,?,?,?,?,?)",
+            (proposal_id, req_code, "file", original, original, stored, user["id"], now),
+        )
+    audit(conn, user["id"], "ADD_EVIDENCE", "proposal", proposal_id, req_code)
+    conn.close()
+    return RedirectResponse(f"/proposals/{proposal_id}/edit?saved=1", status_code=303)
+
+
+@app.post("/proposals/{proposal_id}/evidence/{eid}/delete")
+def delete_evidence(proposal_id: str, eid: int, request: Request, csrf_token: str = Form(...)):
+    check_csrf(request, csrf_token)
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["employee"])
+    p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
+    if not p or p["owner_id"] != user["id"]:
+        conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
+    ev = conn.execute("SELECT * FROM evidence WHERE id=? AND proposal_id=?", (eid, proposal_id)).fetchone()
+    if ev and ev["stored_name"]:
+        f = settings.PRIVATE_UPLOADS_DIR / ev["stored_name"]
+        if f.exists():
+            f.unlink()
+    conn.execute("DELETE FROM evidence WHERE id=? AND proposal_id=?", (eid, proposal_id))
+    audit(conn, user["id"], "DELETE_EVIDENCE", "proposal", proposal_id, str(eid))
+    conn.close()
+    return RedirectResponse(f"/proposals/{proposal_id}/edit?saved=1", status_code=303)
