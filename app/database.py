@@ -150,6 +150,39 @@ CREATE TABLE IF NOT EXISTS verification_reports (
     created_at TEXT NOT NULL
 );
 
+
+
+CREATE TABLE IF NOT EXISTS reviewer_routing (
+    department TEXT PRIMARY KEY,
+    reviewer_id INTEGER NOT NULL REFERENCES users(id),
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS kb_documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    provenance TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS kb_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    document_id INTEGER NOT NULL REFERENCES kb_documents(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_type TEXT NOT NULL,
+    proposal_id TEXT,
+    status TEXT NOT NULL DEFAULT 'queued',
+    detail TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
 """
 
 

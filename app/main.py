@@ -10,7 +10,7 @@ from app.config import settings
 from app.database import init_db, get_db, utcnow
 from app.security import (
     COOKIE, verify_password, make_session_cookie, read_session,
-    get_current_user, require_role, check_csrf,
+    get_current_user, require_role, check_csrf, hash_password,
 )
 from app.services.bootstrap import seed_all
 
@@ -407,9 +407,17 @@ def submit_proposal(proposal_id: str, request: Request, csrf_token: str = Form(.
         conn.close()
         raise HTTPException(status_code=400, detail=f"Cannot submit: mandatory requirements missing: {', '.join(missing)}")
     conn.execute("UPDATE proposals SET status='Submitted', submitted_at=? WHERE id=?", (utcnow(), proposal_id))
-    reviewers = conn.execute("SELECT id FROM users WHERE role='supervisor' AND active=1").fetchall()
-    for rv in reviewers:
-        notify(conn, rv["id"], proposal_id, "SUBMITTED", f"Proposal {proposal_id} ({p['title']}) submitted for review.")
+    routed = conn.execute(
+        "SELECT reviewer_id FROM reviewer_routing WHERE department=?", (p["department"],)
+    ).fetchone()
+    if routed:
+        conn.execute("UPDATE proposals SET assigned_reviewer_id=? WHERE id=?", (routed["reviewer_id"], proposal_id))
+        notify(conn, routed["reviewer_id"], proposal_id, "SUBMITTED",
+               f"Proposal {proposal_id} ({p['title']}) submitted for review (routed to you for {p['department']}).")
+    else:
+        reviewers = conn.execute("SELECT id FROM users WHERE role='supervisor' AND active=1").fetchall()
+        for rv in reviewers:
+            notify(conn, rv["id"], proposal_id, "SUBMITTED", f"Proposal {proposal_id} ({p['title']}) submitted for review.")
     audit(conn, user["id"], "SUBMIT_PROPOSAL", "proposal", proposal_id, "warnings: " + (",".join(warnings) if warnings else "none"))
     conn.close()
     return RedirectResponse("/employee", status_code=303)
@@ -491,3 +499,140 @@ def ai_result_page(proposal_id: str, request: Request):
     return render(request, "ai_result.html", f"AI result {proposal_id}", user=user, p=dict(p),
                   drafts=drafts, latest=latest, findings=findings,
                   report=dict(report) if report else None, checklist=checklist, directives=directives)
+
+@app.get("/admin/users")
+def admin_users_page(request: Request):
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["admin"])
+    users = [dict(r) for r in conn.execute("SELECT * FROM users ORDER BY id").fetchall()]
+    conn.close()
+    return render(request, "admin_users.html", "Users", user=user, users=users)
+
+
+@app.post("/admin/users")
+def admin_create_user(request: Request, email: str = Form(...), display_name: str = Form(...),
+                      department: str = Form(...), role: str = Form(...), password: str = Form(...),
+                      csrf_token: str = Form(...)):
+    check_csrf(request, csrf_token)
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["admin"])
+    if role not in ("employee", "supervisor", "admin"):
+        conn.close(); raise HTTPException(status_code=400, detail="Invalid role")
+    try:
+        conn.execute(
+            "INSERT INTO users (email, display_name, department, role, password_hash) VALUES (?,?,?,?,?)",
+            (email.strip().lower(), display_name.strip(), department.strip(), role, hash_password(password)),
+        )
+    except Exception as e:
+        conn.close(); raise HTTPException(status_code=400, detail=f"Could not create user: {e}")
+    audit(conn, user["id"], "CREATE_USER", "user", email.strip().lower())
+    conn.commit(); conn.close()
+    return RedirectResponse("/admin/users", status_code=303)
+
+
+@app.post("/admin/users/{uid}/toggle")
+def admin_toggle_user(uid: int, request: Request, csrf_token: str = Form(...)):
+    check_csrf(request, csrf_token)
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["admin"])
+    row = conn.execute("SELECT active FROM users WHERE id=?", (uid,)).fetchone()
+    if not row:
+        conn.close(); raise HTTPException(status_code=404, detail="User not found")
+    new = 0 if row["active"] else 1
+    conn.execute("UPDATE users SET active=? WHERE id=?", (new, uid))
+    audit(conn, user["id"], "TOGGLE_USER", "user", str(uid), f"active={new}")
+    conn.commit(); conn.close()
+    return RedirectResponse("/admin/users", status_code=303)
+
+
+@app.get("/admin/routing")
+def admin_routing_page(request: Request):
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["admin"])
+    routes = [dict(r) for r in conn.execute(
+        "SELECT rr.*, u.display_name FROM reviewer_routing rr JOIN users u ON u.id=rr.reviewer_id ORDER BY rr.department"
+    ).fetchall()]
+    supervisors = [dict(r) for r in conn.execute("SELECT id, display_name, department FROM users WHERE role='supervisor' AND active=1 ORDER BY display_name").fetchall()]
+    conn.close()
+    return render(request, "admin_routing.html", "Reviewer routing", user=user, routes=routes, supervisors=supervisors)
+
+
+@app.post("/admin/routing")
+def admin_set_routing(request: Request, department: str = Form(...), reviewer_id: int = Form(...), csrf_token: str = Form(...)):
+    check_csrf(request, csrf_token)
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["admin"])
+    conn.execute(
+        "INSERT INTO reviewer_routing (department, reviewer_id, updated_at) VALUES (?,?,?) "
+        "ON CONFLICT(department) DO UPDATE SET reviewer_id=excluded.reviewer_id, updated_at=excluded.updated_at",
+        (department.strip(), reviewer_id, utcnow()),
+    )
+    audit(conn, user["id"], "SET_ROUTING", "routing", department.strip(), f"reviewer_id={reviewer_id}")
+    conn.commit(); conn.close()
+    return RedirectResponse("/admin/routing", status_code=303)
+
+@app.get("/admin/kb")
+def admin_kb_page(request: Request):
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["admin"])
+    docs = [dict(r) for r in conn.execute(
+        "SELECT d.*, (SELECT COUNT(*) FROM kb_versions v WHERE v.document_id=d.id) AS version_count, "
+        "(SELECT MAX(version) FROM kb_versions v WHERE v.document_id=d.id) AS latest_version "
+        "FROM kb_documents d ORDER BY d.id DESC"
+    ).fetchall()]
+    conn.close()
+    return render(request, "admin_kb.html", "Knowledge Base", user=user, docs=docs)
+
+
+@app.post("/admin/kb")
+def admin_kb_create(request: Request, title: str = Form(...), provenance: str = Form(""),
+                    content: str = Form(...), csrf_token: str = Form(...)):
+    check_csrf(request, csrf_token)
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["admin"])
+    cur = conn.execute("INSERT INTO kb_documents (title, provenance, created_at) VALUES (?,?,?)",
+                       (title.strip(), provenance.strip(), utcnow()))
+    doc_id = cur.lastrowid
+    conn.execute("INSERT INTO kb_versions (document_id, version, content, note, created_at) VALUES (?,?,?,?,?)",
+                 (doc_id, 1, content, "initial version", utcnow()))
+    audit(conn, user["id"], "CREATE_KB_DOC", "kb_document", str(doc_id), title.strip())
+    conn.commit(); conn.close()
+    return RedirectResponse("/admin/kb", status_code=303)
+
+
+@app.post("/admin/kb/{doc_id}/version")
+def admin_kb_add_version(doc_id: int, request: Request, content: str = Form(...), note: str = Form(""),
+                         csrf_token: str = Form(...)):
+    check_csrf(request, csrf_token)
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["admin"])
+    doc = conn.execute("SELECT * FROM kb_documents WHERE id=?", (doc_id,)).fetchone()
+    if not doc:
+        conn.close(); raise HTTPException(status_code=404, detail="Document not found")
+    next_v = conn.execute("SELECT COALESCE(MAX(version),0)+1 AS v FROM kb_versions WHERE document_id=?", (doc_id,)).fetchone()["v"]
+    conn.execute("INSERT INTO kb_versions (document_id, version, content, note, created_at) VALUES (?,?,?,?,?)",
+                 (doc_id, next_v, content, note.strip(), utcnow()))
+    audit(conn, user["id"], "ADD_KB_VERSION", "kb_document", str(doc_id), f"v{next_v}")
+    conn.commit(); conn.close()
+    return RedirectResponse(f"/admin/kb/{doc_id}", status_code=303)
+
+
+@app.get("/admin/kb/{doc_id}")
+def admin_kb_view(doc_id: int, request: Request):
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["admin"])
+    doc = conn.execute("SELECT * FROM kb_documents WHERE id=?", (doc_id,)).fetchone()
+    if not doc:
+        conn.close(); raise HTTPException(status_code=404, detail="Document not found")
+    versions = [dict(r) for r in conn.execute("SELECT * FROM kb_versions WHERE document_id=? ORDER BY version DESC", (doc_id,)).fetchall()]
+    conn.close()
+    return render(request, "admin_kb_view.html", f"KB {doc_id}", user=user, doc=dict(doc), versions=versions)

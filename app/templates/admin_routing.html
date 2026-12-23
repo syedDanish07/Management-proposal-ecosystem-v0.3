@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Reviewer routing</h1>
+<p><a href="/admin">← Back to admin</a> · <a href="/admin/users">Users</a></p>
+
+<div class="card">
+  <h3>Set department → reviewer</h3>
+  <form method="post" action="/admin/routing" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div><label>Department</label><input name="department" required placeholder="e.g. Operations"></div>
+    <div><label>Reviewer</label>
+      <select name="reviewer_id">
+        {% for s in supervisors %}<option value="{{ s.id }}">{{ s.display_name }} ({{ s.department }})</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn" type="submit">Save mapping</button>
+  </form>
+</div>
+
+<div class="card">
+  <h3>Current mappings</h3>
+  <table>
+    <tr><th>Department</th><th>Reviewer</th><th>Updated</th></tr>
+    {% for r in routes %}
+    <tr><td>{{ r.department }}</td><td>{{ r.display_name }}</td><td>{{ r.updated_at }}</td></tr>
+    {% else %}
+    <tr><td colspan="3" class="muted">No mappings yet — falls back to all active supervisors.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

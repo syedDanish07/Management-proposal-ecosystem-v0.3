@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Knowledge Base — {{ doc.title }}</h1>
+<p><a href="/admin/kb">← Back to Knowledge Base</a></p>
+
+<div class="card">
+  <p><strong>Provenance:</strong> {{ doc.provenance or '—' }}</p>
+  <p><strong>Created:</strong> {{ doc.created_at }}</p>
+</div>
+
+<div class="card">
+  <h3>Add a new version</h3>
+  <form method="post" action="/admin/kb/{{ doc.id }}/version">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Content</label>
+    <textarea name="content" rows="8" required></textarea>
+    <label>Change note</label>
+    <input name="note" placeholder="e.g. Corrected citation">
+    <button class="btn" type="submit">Add version</button>
+  </form>
+</div>
+
+{% for v in versions %}
+<div class="card">
+  <h3>Version {{ v.version }}</h3>
+  <p class="muted">{{ v.note }} · {{ v.created_at }}</p>
+  <pre style="white-space:pre-wrap">{{ v.content }}</pre>
+</div>
+{% else %}
+<div class="card"><p class="muted">No versions yet.</p></div>
+{% endfor %}
+{% endblock %}

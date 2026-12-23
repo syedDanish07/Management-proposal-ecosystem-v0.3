@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Knowledge Base</h1>
+<p><a href="/admin">← Back to admin</a></p>
+<p class="muted">Knowledge Base is separate from Skill Files and from the planning workbook. Content is supplied by the administrator only.</p>
+
+<div class="card">
+  <h3>Add a document</h3>
+  <form method="post" action="/admin/kb">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Title</label>
+    <input name="title" required>
+    <label>Provenance (source, origin, date)</label>
+    <input name="provenance" placeholder="e.g. Internal policy — Finance, 2026">
+    <label>Content (version 1)</label>
+    <textarea name="content" rows="8" required></textarea>
+    <button class="btn" type="submit">Add document</button>
+  </form>
+</div>
+
+<div class="card">
+  <h3>Documents</h3>
+  <table>
+    <tr><th>ID</th><th>Title</th><th>Provenance</th><th>Latest version</th><th></th></tr>
+    {% for d in docs %}
+    <tr>
+      <td>{{ d.id }}</td><td>{{ d.title }}</td><td>{{ d.provenance or '—' }}</td>
+      <td>{{ d.latest_version or 0 }} ({{ d.version_count }} versions)</td>
+      <td><a href="/admin/kb/{{ d.id }}">View / add version</a></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">No Knowledge Base documents yet — content has not been supplied.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}
