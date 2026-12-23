@@ -1,6 +1,29 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Review Proposal {{ p.id }}</h1>
+{% set rec = recorded %}
+{% set err = error %}
+{% if rec %}
+<div class="card" style="background:#dcfce7;border:1px solid #166534;">
+  <strong style="color:#166534">
+    {% if rec == 'verified' %}Decision recorded — proposal is Verified. Final PDF/DOCX snapshot generated.
+    {% elif rec == 'revision' %}Decision recorded — proposal sent back for revision.
+    {% elif rec == 'clarification' %}Decision recorded — clarification requested from employee.
+    {% else %}Decision recorded.{% endif %}
+  </strong>
+</div>
+{% elif err %}
+<div class="card" style="background:#fee2e2;border:1px solid #991b1b;">
+  <strong style="color:#991b1b">
+    {% if err == 'invalid_decision' %}Invalid decision — please choose one of the three options.
+    {% elif err == 'not_submitted' %}This proposal is not in Submitted state — a decision cannot be recorded right now.
+    {% elif err == 'awaiting_revision' %}AI gate returned this for revision — employee must revise and resubmit.
+    {% elif err == 'gate_not_passed' %}AI check has not passed for this submission yet. Ask the employee to run AI processing.
+    {% elif err == 'not_assigned' %}You are not the assigned reviewer for this proposal.
+    {% else %}Action could not be completed.{% endif %}
+  </strong>
+</div>
+{% endif %}
 <div class="card">
   <p><strong>Title:</strong> {{ p.title }}</p>
   <p><strong>Owner:</strong> {{ p.display_name }} ({{ p.email }})</p>
@@ -56,6 +79,7 @@
 
 <div class="card">
   <h3>Record decision</h3>
+  {% if can_decide %}
   <form method="post" action="/supervisor/proposals/{{ p.id }}/decision">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>Decision</label>
@@ -68,5 +92,22 @@
     <textarea name="comments" rows="4"></textarea>
     <button class="btn" type="submit">Record decision</button>
   </form>
+  {% else %}
+  <p class="muted">
+    {% if p.status == 'Draft' %}
+      This proposal has not been submitted yet. No decision can be recorded.
+    {% elif p.status == 'Needs Revision' %}
+      Returned for revision — awaiting employee resubmission. No decision can be recorded yet.
+    {% elif p.status == 'Clarification Required' %}
+      Clarification requested — awaiting employee response. No decision can be recorded yet.
+    {% elif p.status == 'Verified' %}
+      This proposal has already been verified. No further decision is needed.
+    {% elif gate_status != 'FORMATTED FOR HUMAN VERIFICATION' %}
+      AI verification has not passed for this submission yet (gate: {{ gate_status }}). Ask the employee to run AI processing first.
+    {% else %}
+      A decision cannot be recorded for this proposal in its current state.
+    {% endif %}
+  </p>
+  {% endif %}
 </div>
 {% endblock %}

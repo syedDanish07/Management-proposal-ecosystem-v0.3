@@ -230,7 +230,8 @@ def test_supervisor_cannot_decide_on_unsubmitted_draft():
         r = c.post("/supervisor/proposals/PRP-DEMO0001/decision",
                    data={"decision": "Verified — Ready for Delivery", "comments": "x", "csrf_token": tok},
                    follow_redirects=False)
-        assert r.status_code == 409, f"supervisor should not decide on a Draft, got {r.status_code}"
+        assert r.status_code == 303, f"supervisor should be redirected when deciding on a Draft, got {r.status_code}"
+        assert "error=not_submitted" in r.headers.get("location", "")
         conn = get_db()
         st = conn.execute("SELECT status FROM proposals WHERE id='PRP-DEMO0001'").fetchone()["status"]
         conn.close()
@@ -291,7 +292,8 @@ def test_resubmit_supersedes_gate_and_blocks_decision_until_ai_reruns():
             data={"decision": "Verified — Ready for Delivery", "comments": "x", "csrf_token": tok},
             follow_redirects=False,
         )
-        assert r.status_code == 409
+        assert r.status_code == 303
+        assert "error=gate_not_passed" in r.headers.get("location", "")
 
         # Employee re-runs AI → gate passes → decision allowed
         logout(c)
@@ -346,3 +348,29 @@ def test_needs_revision_supersedes_current_gate_report():
         ).fetchone()["n"]
         conn.close()
         assert active == 0, f"expected no active gate report after Needs Revision, got {active}"
+def test_decision_redirects_to_review_with_recorded_banner():
+    """After recording a decision, supervisor is redirected back to the review page
+    with a recorded banner, not raw JSON and not the queue."""
+    with TestClient(app) as c:
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        fill_all(c, "PRP-DEMO0001")
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        r = c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 303
+        _run_ai_for(c, "PRP-DEMO0001")
+
+        logout(c)
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        tok = csrf_from(c.get("/supervisor").text)
+        r = c.post(
+            "/supervisor/proposals/PRP-DEMO0001/decision",
+            data={"decision": "Needs Revision", "comments": "Fix it", "csrf_token": tok},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+        loc = r.headers.get("location", "")
+        assert "/supervisor/proposals/PRP-DEMO0001?recorded=revision" in loc
+
+        page = c.get("/supervisor/proposals/PRP-DEMO0001?recorded=revision").text
+        assert "Decision recorded" in page
+        assert "sent back for revision" in page

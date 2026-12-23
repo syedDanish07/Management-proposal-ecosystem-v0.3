@@ -93,7 +93,8 @@ def test_ai_gate_returned_for_revision_blocks_supervisor_decision():
         tok = csrf_from(page)
         r = c.post("/supervisor/proposals/PRP-DEMO0001/decision",
                    data={"decision": "Needs Revision", "comments": "x", "csrf_token": tok}, follow_redirects=False)
-        assert r.status_code == 409, f"expected 409 when gate returned for revision, got {r.status_code}"
+        assert r.status_code == 303, f"expected redirect when gate returned for revision, got {r.status_code}"
+        assert "error=awaiting_revision" in r.headers.get("location", "")
 
 
 def test_run_ai_refused_when_mandatory_missing():

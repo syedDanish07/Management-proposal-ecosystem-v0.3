@@ -198,24 +198,24 @@ def supervisor_decision(proposal_id: str, request: Request, decision: str = Form
     allowed = {"Verified — Ready for Delivery", "Needs Revision", "Insufficient Supporting Evidence"}
     if decision not in allowed:
         conn.close()
-        raise HTTPException(status_code=400, detail="Invalid decision")
+        return RedirectResponse(f"/supervisor/proposals/{proposal_id}?error=invalid_decision", status_code=303)
     p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
     if not p:
         conn.close()
         raise HTTPException(status_code=404, detail="Proposal not found")
     if p["status"] != "Submitted":
         conn.close()
-        raise HTTPException(status_code=409, detail="Only Submitted proposals can receive a supervisor decision")
+        return RedirectResponse(f"/supervisor/proposals/{proposal_id}?error=not_submitted", status_code=303)
     gate = _latest_gate(conn, proposal_id)
     if gate == "RETURNED FOR REVISION":
         conn.close()
-        raise HTTPException(status_code=409, detail="Proposal is awaiting revision: the AI verification gate returned it for revision. Employee must revise and resubmit before a decision can be recorded.")
+        return RedirectResponse(f"/supervisor/proposals/{proposal_id}?error=awaiting_revision", status_code=303)
     if gate != "FORMATTED FOR HUMAN VERIFICATION":
         conn.close()
-        raise HTTPException(status_code=409, detail="AI check has not passed for this submission yet (gate: not run or stale). Ask the employee to run AI processing, or wait until it says Ready for supervisor review.")
+        return RedirectResponse(f"/supervisor/proposals/{proposal_id}?error=gate_not_passed", status_code=303)
     if p["assigned_reviewer_id"] is not None and p["assigned_reviewer_id"] != user["id"]:
         conn.close()
-        raise HTTPException(status_code=403, detail="Forbidden: not assigned as reviewer for this proposal")
+        return RedirectResponse(f"/supervisor/proposals/{proposal_id}?error=not_assigned", status_code=303)
     conn.execute(
         "INSERT INTO reviews (proposal_id, reviewer_id, decision, comments, created_at) VALUES (?,?,?,?,?)",
         (proposal_id, user["id"], decision, comments.strip(), utcnow()),
@@ -243,8 +243,10 @@ def supervisor_decision(proposal_id: str, request: Request, decision: str = Form
         conn.execute("INSERT INTO document_snapshots (proposal_id, review_id, pdf_path, docx_path, created_at) VALUES (?,?,?,?,?)",
                      (proposal_id, rev_id, pdf_name, docx_name, utcnow()))
     audit(conn, user["id"], "REVIEW_DECISION", "proposal", proposal_id, decision)
+    conn.commit()
     conn.close()
-    return RedirectResponse("/supervisor", status_code=303)
+    code = "verified" if decision.startswith("Verified") else ("revision" if decision == "Needs Revision" else "clarification")
+    return RedirectResponse(f"/supervisor/proposals/{proposal_id}?recorded={code}", status_code=303)
 
 
 @app.get("/admin")
@@ -544,7 +546,10 @@ def supervisor_review_page(proposal_id: str, request: Request):
         (proposal_id,),
     ).fetchall()]
     conn.close()
-    return render(request, "supervisor_review.html", f"Review {proposal_id}", user=user, p=dict(p), rows=rows, reviews=reviews, gate_status=gate_status)
+    can_decide = (p["status"] == "Submitted" and gate_status == "FORMATTED FOR HUMAN VERIFICATION")
+    recorded = request.query_params.get("recorded")
+    error = request.query_params.get("error")
+    return render(request, "supervisor_review.html", f"Review {proposal_id}", user=user, p=dict(p), rows=rows, reviews=reviews, gate_status=gate_status, can_decide=can_decide, recorded=recorded, error=error)
 
 @app.post("/proposals/{proposal_id}/run-ai")
 def run_ai_processing(proposal_id: str, request: Request, csrf_token: str = Form(...)):
