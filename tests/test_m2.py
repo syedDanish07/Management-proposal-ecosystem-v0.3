@@ -103,3 +103,32 @@ def test_other_employee_cannot_submit():
         tok = csrf_from(c.get("/employee").text)
         r = c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
         assert r.status_code == 403
+
+
+def test_supervisor_can_view_review_page_with_answers_and_evidence():
+    with TestClient(app) as c:
+        # employee fills answers + evidence and submits
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        fill_all(c, "PRP-DEMO0001")
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        c.post("/proposals/PRP-DEMO0001/evidence",
+               data={"csrf_token": tok, "req_code": "REQ-01", "link_url": "https://example.org/ev"},
+               follow_redirects=False)
+        page = c.get("/proposals/PRP-DEMO0001/edit").text
+        tok = csrf_from(page)
+        c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        logout(c)
+
+        # supervisor opens the review page and sees answers + evidence
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        r = c.get("/supervisor/proposals/PRP-DEMO0001")
+        assert r.status_code == 200
+        assert "Answer 01" in r.text
+        assert "https://example.org/ev" in r.text
+        assert "Record decision" in r.text
+        logout(c)
+
+        # employee cannot open the supervisor review page
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        r = c.get("/supervisor/proposals/PRP-DEMO0001")
+        assert r.status_code == 403

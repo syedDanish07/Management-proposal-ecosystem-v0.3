@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Review Proposal {{ p.id }}</h1>
+<div class="card">
+  <p><strong>Title:</strong> {{ p.title }}</p>
+  <p><strong>Owner:</strong> {{ p.display_name }} ({{ p.email }})</p>
+  <p><strong>Department:</strong> {{ p.owner_dept }}</p>
+  <p><strong>Status:</strong> {{ p.status }}</p>
+  <p><strong>Submitted:</strong> {{ p.submitted_at or '—' }}</p>
+  <p><a href="/supervisor">← Back to queue</a></p>
+</div>
+
+{% for r in rows %}
+<div class="card">
+  <h3>{{ r.code }} — {{ r.question }}</h3>
+  <p class="muted">{{ r.framework }} · {{ r.requirement_type }} · Status: <strong>{{ r.status }}</strong></p>
+  <p><strong>Answer:</strong><br>{{ r.answer or '(no answer)' }}</p>
+  {% if r.evidence %}
+  <p class="muted"><strong>Evidence:</strong></p>
+  <ul>
+    {% for e in r.evidence %}
+    <li>{% if e.kind == 'link' %}<a href="{{ e.link_url }}" target="_blank" rel="noopener">{{ e.link_url }}</a>{% else %}{{ e.original_name }} (uploaded){% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div>
+{% endfor %}
+
+<div class="card">
+  <h3>Prior decisions</h3>
+  <table>
+    <tr><th>Reviewer</th><th>Decision</th><th>Comments</th><th>When</th></tr>
+    {% for r in reviews %}
+    <tr><td>{{ r.reviewer_name }}</td><td>{{ r.decision }}</td><td>{{ r.comments or '' }}</td><td>{{ r.created_at }}</td></tr>
+    {% else %}
+    <tr><td colspan="4" class="muted">No decisions recorded yet.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h3>Record decision</h3>
+  <form method="post" action="/supervisor/proposals/{{ p.id }}/decision">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Decision</label>
+    <select name="decision">
+      <option>Verified — Ready for Delivery</option>
+      <option>Needs Revision</option>
+      <option>Insufficient Supporting Evidence</option>
+    </select>
+    <label>Comments</label>
+    <textarea name="comments" rows="4"></textarea>
+    <button class="btn" type="submit">Record decision</button>
+  </form>
+</div>
+{% endblock %}

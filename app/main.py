@@ -429,3 +429,24 @@ def notifications_page(request: Request):
     conn.commit()
     conn.close()
     return render(request, "notifications.html", "Notifications", user=user, rows=rows)
+
+@app.get("/supervisor/proposals/{proposal_id}")
+def supervisor_review_page(proposal_id: str, request: Request):
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["supervisor"])
+    p = conn.execute(
+        "SELECT p.*, u.display_name, u.email, u.department AS owner_dept "
+        "FROM proposals p JOIN users u ON u.id=p.owner_id WHERE p.id=?",
+        (proposal_id,),
+    ).fetchone()
+    if not p:
+        conn.close(); raise HTTPException(status_code=404, detail="Proposal not found")
+    rows = _load_form(conn, proposal_id)
+    reviews = [dict(r) for r in conn.execute(
+        "SELECT rv.*, u.display_name AS reviewer_name FROM reviews rv JOIN users u ON u.id=rv.reviewer_id "
+        "WHERE rv.proposal_id=? ORDER BY rv.created_at DESC",
+        (proposal_id,),
+    ).fetchall()]
+    conn.close()
+    return render(request, "supervisor_review.html", f"Review {proposal_id}", user=user, p=dict(p), rows=rows, reviews=reviews)

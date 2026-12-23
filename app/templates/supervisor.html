@@ -8,6 +8,7 @@
     <tr>
       <td>{{ p.id }}</td><td>{{ p.title }}</td><td>{{ p.department }}</td><td>{{ p.status }}</td>
       <td>
+        <a href="/supervisor/proposals/{{ p.id }}">Review</a>
         <form method="post" action="/supervisor/proposals/{{ p.id }}/decision" class="row">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <select name="decision" style="max-width:260px">
