@@ -112,7 +112,7 @@ def test_fppt_five_component_note_and_kb_separate():
         assert settings.KNOWLEDGE_BASE_DIR != settings.SKILL_FILES_DIR
 
 
-def test_delete_proposal_owner_only_and_draft_only():
+def test_delete_proposal_soft_delete_owner_only():
     with TestClient(app) as c:
         # Employee 2 tries to delete Employee 1's demo proposal -> must be blocked
         login(c, "employee2@companya.example", "DemoEmp2!2026")
@@ -121,7 +121,7 @@ def test_delete_proposal_owner_only_and_draft_only():
         assert r.status_code == 403, f"employee2 should be blocked, got {r.status_code}"
         logout(c)
 
-        # Employee 1 creates a new draft, then deletes it
+        # Employee 1 creates a new draft, then soft-deletes it
         login(c, "employee1@companya.example", "DemoEmp1!2026")
         tok = csrf_from(c.get("/employee").text)
         r = c.post("/employee/proposals", data={"title": "Typo Draft To Delete", "csrf_token": tok}, follow_redirects=False)
@@ -134,5 +134,14 @@ def test_delete_proposal_owner_only_and_draft_only():
         tok = csrf_from(page)
         r = c.post(f"/employee/proposals/{new_pid}/delete", data={"csrf_token": tok}, follow_redirects=False)
         assert r.status_code == 303, f"owner delete failed: {r.status_code}"
-        # confirm it is gone
-        assert c.get(f"/proposals/{new_pid}").status_code == 404
+        # hidden from employee list
+        page_after = c.get("/employee").text
+        assert new_pid not in page_after, "deleted proposal still visible to employee"
+        # record still exists in DB with status Deleted
+        from app.database import get_db
+        conn = get_db()
+        row = conn.execute("SELECT status FROM proposals WHERE id=?", (new_pid,)).fetchone()
+        audit_row = conn.execute("SELECT action, detail FROM audit_log WHERE entity_id=? AND action='DELETE_PROPOSAL'", (new_pid,)).fetchone()
+        conn.close()
+        assert row is not None and row["status"] == "Deleted"
+        assert audit_row is not None

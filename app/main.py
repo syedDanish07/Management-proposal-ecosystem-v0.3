@@ -102,7 +102,7 @@ def employee_dashboard(request: Request):
     conn = get_db()
     user = get_current_user(request, conn)
     require_role(user, ["employee"])
-    proposals = [dict(r) for r in conn.execute("SELECT * FROM proposals WHERE owner_id=? ORDER BY created_at DESC", (user["id"],)).fetchall()]
+    proposals = [dict(r) for r in conn.execute("SELECT * FROM proposals WHERE owner_id=? AND status != 'Deleted' ORDER BY created_at DESC", (user["id"],)).fetchall()]
     conn.close()
     return render(request, "employee.html", "My Proposals", user=user, proposals=proposals)
 
@@ -217,11 +217,8 @@ def delete_proposal(proposal_id: str, request: Request, csrf_token: str = Form(.
         audit(conn, user["id"], "DELETE_DENIED", "proposal", proposal_id, "Employee attempted to delete another employee's proposal")
         conn.close()
         raise HTTPException(status_code=403, detail="Forbidden: you may only delete your own proposals")
-    if p["status"] != "Draft":
-        conn.close()
-        raise HTTPException(status_code=409, detail="Only Draft proposals can be deleted; reviewed proposals are preserved")
-    conn.execute("DELETE FROM proposals WHERE id=?", (proposal_id,))
-    audit(conn, user["id"], "DELETE_PROPOSAL", "proposal", proposal_id, p["title"])
+    conn.execute("UPDATE proposals SET status='Deleted' WHERE id=?", (proposal_id,))
+    audit(conn, user["id"], "DELETE_PROPOSAL", "proposal", proposal_id, f"Soft-deleted (was: {p['status']}) — {p['title']}")
     conn.close()
     return RedirectResponse("/employee", status_code=303)
 
