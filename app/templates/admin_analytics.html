@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Analytics</h1>
+<p><a href="/admin">← Back to admin</a></p>
+
+<div class="summary-strip">
+  <div class="stat"><span>Last 7 days — created</span><b>{{ recent.created }}</b></div>
+  <div class="stat"><span>Last 7 days — submitted</span><b>{{ recent.submitted }}</b></div>
+  <div class="stat"><span>Last 7 days — decided</span><b>{{ recent.decided }}</b></div>
+  <div class="stat"><span>KB docs / versions</span><b>{{ kb_docs }} / {{ kb_versions }}</b></div>
+  <div class="stat"><span>Skill versions (active)</span><b>{{ skill_versions }} ({{ skill_active }})</b></div>
+</div>
+
+<div class="row">
+  <div class="col card">
+    <h2>Proposals by status</h2>
+    <table>
+      <tr><th>Status</th><th>Count</th></tr>
+      {% for r in by_status %}
+      <tr><td>{{ r.status }}</td><td>{{ r.n }}</td></tr>
+      {% else %}
+      <tr><td colspan="2" class="muted">No proposals yet.</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+  <div class="col card">
+    <h2>Proposals by department</h2>
+    <table>
+      <tr><th>Department</th><th>Count</th></tr>
+      {% for r in by_dept %}
+      <tr><td>{{ r.department }}</td><td>{{ r.n }}</td></tr>
+      {% else %}
+      <tr><td colspan="2" class="muted">No proposals yet.</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+</div>
+
+<div class="row">
+  <div class="col card">
+    <h2>AI gate health (non-deleted proposals)</h2>
+    <table>
+      <tr><th>Gate</th><th>Count</th></tr>
+      {% for k, v in gate_health.items() %}
+      <tr><td>{{ k }}</td><td>{{ v }}</td></tr>
+      {% endfor %}
+    </table>
+    <p class="muted">SIMULATED — NOT A REAL AI ASSESSMENT.</p>
+  </div>
+  <div class="col card">
+    <h2>Users by role</h2>
+    <table>
+      <tr><th>Role</th><th>Total</th><th>Active</th></tr>
+      {% for r in users_by_role %}
+      <tr><td><span class="badge role-{{ r.role }}">{{ r.role }}</span></td><td>{{ r.n }}</td><td>{{ r.active }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+</div>
+{% endblock %}

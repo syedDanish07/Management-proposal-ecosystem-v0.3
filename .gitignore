@@ -20,3 +20,4 @@ private_uploads/*
 .DS_Store
 *.swp
 backups/
+.vscode/
