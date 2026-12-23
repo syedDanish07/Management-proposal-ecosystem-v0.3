@@ -450,3 +450,44 @@ def supervisor_review_page(proposal_id: str, request: Request):
     ).fetchall()]
     conn.close()
     return render(request, "supervisor_review.html", f"Review {proposal_id}", user=user, p=dict(p), rows=rows, reviews=reviews)
+
+@app.post("/proposals/{proposal_id}/run-ai")
+def run_ai_processing(proposal_id: str, request: Request, csrf_token: str = Form(...)):
+    check_csrf(request, csrf_token)
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["employee"])
+    p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
+    if not p or p["owner_id"] != user["id"]:
+        conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
+    if p["status"] != "Submitted":
+        conn.close(); raise HTTPException(status_code=409, detail="Run AI processing only on a Submitted proposal")
+    from app.ai.orchestrator import run_pipeline
+    result = run_pipeline(conn, proposal_id)
+    audit(conn, user["id"], "RUN_AI", "proposal", proposal_id, f"SIMULATED gate={result['gate_status']} v{result['version']}")
+    conn.close()
+    return RedirectResponse(f"/proposals/{proposal_id}/ai-result", status_code=303)
+
+
+@app.get("/proposals/{proposal_id}/ai-result")
+def ai_result_page(proposal_id: str, request: Request):
+    conn = get_db()
+    user = get_current_user(request, conn)
+    if not user:
+        conn.close(); return RedirectResponse("/login", status_code=303)
+    p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
+    if not p:
+        conn.close(); raise HTTPException(status_code=404, detail="Proposal not found")
+    if user["role"] == "employee" and p["owner_id"] != user["id"]:
+        conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
+    drafts = [dict(r) for r in conn.execute("SELECT * FROM draft_versions WHERE proposal_id=? ORDER BY version DESC", (proposal_id,)).fetchall()]
+    latest = drafts[0]["version"] if drafts else 0
+    findings = [dict(r) for r in conn.execute("SELECT * FROM critique_findings WHERE proposal_id=? AND draft_version=? ORDER BY id", (proposal_id, latest)).fetchall()]
+    report = conn.execute("SELECT * FROM verification_reports WHERE proposal_id=? AND draft_version=?", (proposal_id, latest)).fetchone()
+    conn.close()
+    import json
+    checklist = json.loads(report["checklist_json"]) if report and report["checklist_json"] else {}
+    directives = json.loads(report["directives_json"]) if report and report["directives_json"] else []
+    return render(request, "ai_result.html", f"AI result {proposal_id}", user=user, p=dict(p),
+                  drafts=drafts, latest=latest, findings=findings,
+                  report=dict(report) if report else None, checklist=checklist, directives=directives)

@@ -111,6 +111,45 @@ CREATE TABLE IF NOT EXISTS notifications (
     created_at TEXT NOT NULL
 );
 
+
+
+CREATE TABLE IF NOT EXISTS draft_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    proposal_id TEXT NOT NULL REFERENCES proposals(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'simulated',
+    is_simulated INTEGER NOT NULL DEFAULT 1,
+    skill_files_sha TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS critique_findings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    proposal_id TEXT NOT NULL REFERENCES proposals(id) ON DELETE CASCADE,
+    draft_version INTEGER NOT NULL,
+    issue_id TEXT NOT NULL,
+    severity TEXT NOT NULL CHECK(severity IN ('MAJ','MIN')),
+    location TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '',
+    finding TEXT NOT NULL,
+    remediation TEXT NOT NULL DEFAULT '',
+    resolution_state TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS verification_reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    proposal_id TEXT NOT NULL REFERENCES proposals(id) ON DELETE CASCADE,
+    draft_version INTEGER NOT NULL,
+    gate_status TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    checklist_json TEXT NOT NULL DEFAULT '',
+    directives_json TEXT NOT NULL DEFAULT '',
+    is_simulated INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
 """
 
 

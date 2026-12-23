@@ -9,6 +9,13 @@
 </form>
 {% else %}
 <p class="muted">Status: <strong>{{ p.status }}</strong> — editing is locked.</p>
+{% if p.status == 'Submitted' %}
+<form method="post" action="/proposals/{{ p.id }}/run-ai" style="margin-top:8px" onsubmit="return confirm('Run SIMULATED AI processing on this proposal?')">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button class="btn" type="submit">Run AI processing (SIMULATED)</button>
+</form>
+{% endif %}
+<p style="margin-top:8px"><a href="/proposals/{{ p.id }}/ai-result">View AI processing result</a></p>
 {% endif %}
 {% if request.query_params.get('saved') %}<div class="flash">Saved.</div>{% endif %}
 <form method="post" action="/proposals/{{ p.id }}/edit">
