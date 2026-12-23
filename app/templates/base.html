@@ -8,7 +8,12 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand">Company A · Management Proposal Ecosystem <span class="tag">M0</span></div>
+  <div class="brand">
+    {% if user %}
+    <a href="#" onclick="if (history.length > 1) { history.back(); return false; } window.location='/';" style="color:#cbd5e1;text-decoration:none;margin-right:10px;font-weight:600">← Back</a>
+    {% endif %}
+    Company A · Management Proposal Ecosystem <span class="tag">M0</span>
+  </div>
   <div class="nav">
   {% if user %}
     <span class="badge role-{{ user.role }}">{{ user.role|upper }}</span>
