@@ -35,7 +35,7 @@
   <p class="muted"><strong>Evidence:</strong></p>
   <ul>
     {% for e in r.evidence %}
-    <li>{% if e.kind == 'link' %}<a href="{{ e.link_url }}" target="_blank" rel="noopener">{{ e.link_url }}</a>{% else %}{{ e.original_name }} (uploaded){% endif %}</li>
+    <li>{% if e.kind == 'link' %}<a href="{{ e.link_url }}" target="_blank" rel="noopener">{{ e.link_url }}</a>{% else %}<a href="/proposals/{{ p.id }}/evidence/{{ e.id }}">{{ e.original_name }} (download)</a>{% endif %}</li>
     {% endfor %}
   </ul>
   {% endif %}

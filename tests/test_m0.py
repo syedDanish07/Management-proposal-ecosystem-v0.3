@@ -82,6 +82,17 @@ def test_unauthorised_users_cannot_record_review_decision():
                    follow_redirects=False)
         assert r.status_code == 403, f"admin should be blocked, got {r.status_code}"
         logout(c)
+        # the proposal must be Submitted before a supervisor decision is allowed
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        d = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
+        for i in range(1, 11):
+            d[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+        c.post("/proposals/PRP-DEMO0001/edit", data=d, follow_redirects=False)
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        logout(c)
+
         login(c, "supervisor1@companya.example", "DemoSup1!2026")
         tok = csrf_from(c.get("/supervisor").text)
         r = c.post("/supervisor/proposals/PRP-DEMO0001/decision",

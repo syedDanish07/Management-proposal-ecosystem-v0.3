@@ -61,7 +61,7 @@
     <p class="muted"><strong>Evidence:</strong></p>
     <ul>
       {% for e in r.evidence %}
-      <li>{{ e.kind }}: {{ e.label or e.link_url }}
+      <li>{% if e.kind == "file" %}<a href="/proposals/{{ p.id }}/evidence/{{ e.id }}">{{ e.label or e.original_name }}</a>{% else %}{{ e.link_url }}{% endif %}
         <form method="post" action="/proposals/{{ p.id }}/evidence/{{ e.id }}/delete" style="display:inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <button class="btn-link" type="submit" style="color:#991b1b">remove</button>

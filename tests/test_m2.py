@@ -85,6 +85,17 @@ def test_submit_success_and_lock_and_notify_supervisor():
 
 def test_supervisor_decision_notifies_owner_and_revision_allows_edit():
     with TestClient(app) as c:
+        # submit first (required before a supervisor decision)
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        d = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
+        for i in range(1, 11):
+            d[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+        c.post("/proposals/PRP-DEMO0001/edit", data=d, follow_redirects=False)
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        logout(c)
+
         login(c, "supervisor1@companya.example", "DemoSup1!2026")
         tok = csrf_from(c.get("/supervisor").text)
         r = c.post("/supervisor/proposals/PRP-DEMO0001/decision",
@@ -165,3 +176,53 @@ def test_notifications_unread_count_api():
         r = c.get("/api/notifications/unread-count")
         assert r.status_code == 200
         assert r.json()["count"] == 0
+
+
+def test_evidence_download_permissions():
+    with TestClient(app) as c:
+        # owner uploads a file
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        r = c.post("/proposals/PRP-DEMO0001/evidence",
+                   data={"csrf_token": tok, "req_code": "REQ-01", "link_url": ""},
+                   files={"file": ("evidence.txt", b"hello evidence", "text/plain")},
+                   follow_redirects=False)
+        assert r.status_code == 303
+        conn = get_db()
+        ev = conn.execute("SELECT id FROM evidence WHERE proposal_id='PRP-DEMO0001' AND kind='file' ORDER BY id DESC LIMIT 1").fetchone()
+        conn.close()
+        assert ev is not None
+        eid = ev["id"]
+        # owner can download
+        r = c.get(f"/proposals/PRP-DEMO0001/evidence/{eid}")
+        assert r.status_code == 200
+        assert r.content == b"hello evidence"
+        logout(c)
+
+        # another employee cannot
+        login(c, "employee2@companya.example", "DemoEmp2!2026")
+        r = c.get(f"/proposals/PRP-DEMO0001/evidence/{eid}")
+        assert r.status_code == 403
+        logout(c)
+
+        # supervisor can download
+        r = c.get("/login"); tok = csrf_from(r.text)
+        c.post("/login", data={"email": "supervisor1@companya.example", "password": "DemoSup1!2026", "csrf_token": tok}, follow_redirects=False)
+        r = c.get(f"/proposals/PRP-DEMO0001/evidence/{eid}")
+        assert r.status_code == 200
+        assert r.content == b"hello evidence"
+
+
+def test_supervisor_cannot_decide_on_unsubmitted_draft():
+    with TestClient(app) as c:
+        # proposal PRP-DEMO0001 is a Draft by default (seeded) — no submission
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        tok = csrf_from(c.get("/supervisor").text)
+        r = c.post("/supervisor/proposals/PRP-DEMO0001/decision",
+                   data={"decision": "Verified — Ready for Delivery", "comments": "x", "csrf_token": tok},
+                   follow_redirects=False)
+        assert r.status_code == 409, f"supervisor should not decide on a Draft, got {r.status_code}"
+        conn = get_db()
+        st = conn.execute("SELECT status FROM proposals WHERE id='PRP-DEMO0001'").fetchone()["status"]
+        conn.close()
+        assert st == "Draft", f"proposal should stay Draft, got {st}"

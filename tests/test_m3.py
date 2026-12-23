@@ -133,3 +133,29 @@ def test_run_ai_creates_gate_when_complete():
         rep = conn.execute("SELECT gate_status FROM verification_reports WHERE proposal_id='PRP-DEMO0001' ORDER BY id DESC LIMIT 1").fetchone()
         conn.close()
         assert rep is not None and rep["gate_status"] in ("FORMATTED FOR HUMAN VERIFICATION", "RETURNED FOR REVISION")
+
+
+def test_gate_returned_for_revision_unlocks_editing():
+    with TestClient(app) as c:
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        # fill all mandatory except leave REQ-05 (conditional) empty -> AI draft contains [Missing Data] -> MAJ -> gate returns for revision
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        data = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
+        for i in range(1, 11):
+            data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+        data["ans_REQ-05"] = ""   # conditional requirement left empty
+        c.post("/proposals/PRP-DEMO0001/edit", data=data, follow_redirects=False)
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        c.post("/proposals/PRP-DEMO0001/run-ai", data={"csrf_token": tok}, follow_redirects=False)
+
+        conn = get_db()
+        st = conn.execute("SELECT status FROM proposals WHERE id='PRP-DEMO0001'").fetchone()["status"]
+        conn.close()
+        assert st == "Needs Revision", f"expected Needs Revision after gate returned, got {st}"
+
+        # employee can now edit again (not stuck)
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        r = c.post("/proposals/PRP-DEMO0001/edit", data={"csrf_token": tok, "title": "Demo: Office Supplies Process Review", "ans_REQ-05": "Some external factor"}, follow_redirects=False)
+        assert r.status_code == 303, f"expected edit to be allowed after Needs Revision, got {r.status_code}"

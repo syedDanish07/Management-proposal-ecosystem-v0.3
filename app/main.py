@@ -204,6 +204,9 @@ def supervisor_decision(proposal_id: str, request: Request, decision: str = Form
     if not p:
         conn.close()
         raise HTTPException(status_code=404, detail="Proposal not found")
+    if p["status"] != "Submitted":
+        conn.close()
+        raise HTTPException(status_code=409, detail="Only Submitted proposals can receive a supervisor decision")
     gate = _latest_gate(conn, proposal_id)
     if gate == "RETURNED FOR REVISION":
         conn.close()
@@ -263,6 +266,8 @@ def delete_proposal(proposal_id: str, request: Request, csrf_token: str = Form(.
         audit(conn, user["id"], "DELETE_DENIED", "proposal", proposal_id, "Employee attempted to delete another employee's proposal")
         conn.close()
         raise HTTPException(status_code=403, detail="Forbidden: you may only delete your own proposals")
+    if p["status"] == "Verified":
+        conn.close(); raise HTTPException(status_code=409, detail="Proposal is Verified and locked; it cannot be deleted")
     conn.execute("UPDATE proposals SET status='Deleted' WHERE id=?", (proposal_id,))
     audit(conn, user["id"], "DELETE_PROPOSAL", "proposal", proposal_id, f"Soft-deleted (was: {p['status']}) — {p['title']}")
     conn.close()
@@ -362,6 +367,8 @@ async def add_evidence(proposal_id: str, request: Request):
     p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
     if not p or p["owner_id"] != user["id"]:
         conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
+    if p["status"] == "Verified":
+        conn.close(); raise HTTPException(status_code=409, detail="Proposal is Verified and locked; evidence cannot be changed")
     req_code = str(form.get("req_code", "")).strip()
     link_url = str(form.get("link_url", "")).strip()
     upload = form.get("file")
@@ -399,6 +406,8 @@ def delete_evidence(proposal_id: str, eid: int, request: Request, csrf_token: st
     p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
     if not p or p["owner_id"] != user["id"]:
         conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
+    if p["status"] == "Verified":
+        conn.close(); raise HTTPException(status_code=409, detail="Proposal is Verified and locked; evidence cannot be changed")
     ev = conn.execute("SELECT * FROM evidence WHERE id=? AND proposal_id=?", (eid, proposal_id)).fetchone()
     if ev and ev["stored_name"]:
         f = settings.PRIVATE_UPLOADS_DIR / ev["stored_name"]
@@ -522,6 +531,9 @@ def run_ai_processing(proposal_id: str, request: Request, csrf_token: str = Form
         return RedirectResponse(f"/proposals/{proposal_id}/edit?error=missing&codes={','.join(missing)}", status_code=303)
     from app.ai.orchestrator import run_pipeline
     result = run_pipeline(conn, proposal_id)
+    if result["gate_status"] == "RETURNED FOR REVISION":
+        conn.execute("UPDATE proposals SET status='Needs Revision' WHERE id=?", (proposal_id,))
+        conn.commit()
     audit(conn, user["id"], "RUN_AI", "proposal", proposal_id, f"SIMULATED gate={result['gate_status']} v{result['version']}")
     conn.close()
     return RedirectResponse(f"/proposals/{proposal_id}/ai-result", status_code=303)
@@ -850,3 +862,28 @@ def help_page(request: Request):
     user = get_current_user(request, conn)
     conn.close()
     return render(request, "help.html", "Help", user=user)
+
+@app.get("/proposals/{proposal_id}/evidence/{eid}")
+def download_evidence(proposal_id: str, eid: int, request: Request):
+    from fastapi.responses import FileResponse
+    conn = get_db()
+    user = get_current_user(request, conn)
+    if not user:
+        conn.close(); return RedirectResponse("/login", status_code=303)
+    p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
+    if not p:
+        conn.close(); raise HTTPException(status_code=404, detail="Proposal not found")
+    # permissions: owner, admin, or supervisor (routed or unrouted)
+    if user["role"] == "employee" and p["owner_id"] != user["id"]:
+        conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
+    if user["role"] == "supervisor":
+        if p["assigned_reviewer_id"] is not None and p["assigned_reviewer_id"] != user["id"]:
+            conn.close(); raise HTTPException(status_code=403, detail="Forbidden: assigned to another supervisor")
+    ev = conn.execute("SELECT * FROM evidence WHERE id=? AND proposal_id=?", (eid, proposal_id)).fetchone()
+    conn.close()
+    if not ev or not ev["stored_name"]:
+        raise HTTPException(status_code=404, detail="Evidence file not found")
+    path = settings.PRIVATE_UPLOADS_DIR / ev["stored_name"]
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="File missing on disk")
+    return FileResponse(str(path), filename=ev["original_name"] or ev["stored_name"])
