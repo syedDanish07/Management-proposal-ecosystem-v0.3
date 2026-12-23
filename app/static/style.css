@@ -155,3 +155,15 @@ details.menu > summary::-webkit-details-marker { display: none; }
 }
 .menu-dropdown a:hover, .menu-dropdown button:hover { background: #f1f5f9; }
 .menu-dropdown .danger { color: var(--danger); }
+
+
+/* confirmation modal */
+.modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.5); display: none; align-items: center; justify-content: center; z-index: 100; }
+.modal-backdrop.open { display: flex; }
+.modal { background: #fff; border-radius: var(--radius); padding: 24px; max-width: 420px; width: 92%; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+.modal h3 { margin-top: 0; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.btn-ghost { background: #eef2f7; color: var(--text); }
+.btn-ghost:hover { background: #e2e8f0; }
+.btn-danger { background: var(--danger); }
+.btn-danger:hover { background: #991b1b; }

@@ -55,5 +55,41 @@
   }
 })();
 </script>
+
+<div class="modal-backdrop" id="confirmModal">
+  <div class="modal">
+    <h3 id="confirmTitle">Confirm</h3>
+    <p id="confirmMessage" class="muted"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" onclick="closeConfirm()">Cancel</button>
+      <button type="button" class="btn" id="confirmOk">Confirm</button>
+    </div>
+  </div>
+</div>
+<script>
+var _pendingForm = null;
+function openConfirm(form, message) {
+  _pendingForm = form;
+  document.getElementById('confirmMessage').textContent = message || 'Are you sure?';
+  document.getElementById('confirmModal').classList.add('open');
+}
+function closeConfirm() {
+  _pendingForm = null;
+  document.getElementById('confirmModal').classList.remove('open');
+}
+document.addEventListener('click', function (e) {
+  var ok = e.target.closest('#confirmOk');
+  if (ok && _pendingForm) { var f = _pendingForm; closeConfirm(); f.submit(); }
+});
+</script>
+<script>
+document.addEventListener('submit', function (e) {
+  var f = e.target;
+  if (f.matches && f.matches('form[data-confirm]') && !f.dataset.confirmed) {
+    e.preventDefault();
+    openConfirm(f, f.getAttribute('data-confirm'));
+  }
+});
+</script>
 </body>
 </html>

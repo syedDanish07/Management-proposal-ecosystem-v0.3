@@ -24,7 +24,7 @@
           <div class="menu-dropdown">
             <a href="/proposals/{{ p.id }}/edit">Edit</a>
             <a href="/proposals/{{ p.id }}/ai-result">AI result</a>
-            <form method="post" action="/employee/proposals/{{ p.id }}/delete" onsubmit="return confirm('Are you sure you want to delete this proposal? It will be hidden from your list but kept for supervisors.')">
+            <form method="post" action="/employee/proposals/{{ p.id }}/delete" data-confirm="Are you sure you want to delete this proposal? It will be hidden from your list but kept for supervisors.">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <button type="submit" class="danger">Delete</button>
             </form>

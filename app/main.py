@@ -157,12 +157,27 @@ def supervisor_dashboard(request: Request):
     conn = get_db()
     user = get_current_user(request, conn)
     require_role(user, ["supervisor"])
-    proposals = [dict(r) for r in conn.execute("SELECT * FROM proposals ORDER BY created_at DESC").fetchall()]
+    proposals = [dict(r) for r in conn.execute(
+        "SELECT * FROM proposals WHERE status != 'Deleted' AND "
+        "(assigned_reviewer_id = ? OR assigned_reviewer_id IS NULL) ORDER BY created_at DESC",
+        (user["id"],),
+    ).fetchall()]
     for pr in proposals:
         pr["gate_status"] = _latest_gate(conn, pr["id"]) or "Not run"
     reviews = [dict(r) for r in conn.execute("SELECT * FROM reviews ORDER BY created_at DESC LIMIT 20").fetchall()]
+
+    awaiting = sum(1 for pr in proposals if pr["status"] == "Submitted")
+    awaiting_revision = sum(1 for pr in proposals if pr["gate_status"] == "RETURNED FOR REVISION")
+    my_decisions = conn.execute("SELECT COUNT(*) AS n FROM reviews WHERE reviewer_id=?", (user["id"],)).fetchone()["n"]
+    last_row = conn.execute("SELECT MAX(created_at) AS d FROM reviews WHERE reviewer_id=?", (user["id"],)).fetchone()
+    stats = {
+        "awaiting": awaiting,
+        "awaiting_revision": awaiting_revision,
+        "my_decisions": my_decisions,
+        "last_decision": last_row["d"] if last_row and last_row["d"] else "—",
+    }
     conn.close()
-    return render(request, "supervisor.html", "Review Queue", user=user, proposals=proposals, reviews=reviews)
+    return render(request, "supervisor.html", "Review Queue", user=user, proposals=proposals, reviews=reviews, stats=stats)
 
 
 
@@ -435,7 +450,7 @@ def submit_proposal(proposal_id: str, request: Request, csrf_token: str = Form(.
     missing, warnings = _validate_for_submit(conn, proposal_id)
     if missing:
         conn.close()
-        raise HTTPException(status_code=400, detail=f"Cannot submit: mandatory requirements missing: {', '.join(missing)}")
+        return RedirectResponse(f"/proposals/{proposal_id}/edit?error=missing&codes={','.join(missing)}", status_code=303)
     conn.execute("UPDATE proposals SET status='Submitted', submitted_at=? WHERE id=?", (utcnow(), proposal_id))
     routed = conn.execute(
         "SELECT reviewer_id FROM reviewer_routing WHERE department=?", (p["department"],)
@@ -501,6 +516,10 @@ def run_ai_processing(proposal_id: str, request: Request, csrf_token: str = Form
         conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
     if p["status"] != "Submitted":
         conn.close(); raise HTTPException(status_code=409, detail="Run AI processing only on a Submitted proposal")
+    missing, _ = _validate_for_submit(conn, proposal_id)
+    if missing:
+        conn.close()
+        return RedirectResponse(f"/proposals/{proposal_id}/edit?error=missing&codes={','.join(missing)}", status_code=303)
     from app.ai.orchestrator import run_pipeline
     result = run_pipeline(conn, proposal_id)
     audit(conn, user["id"], "RUN_AI", "proposal", proposal_id, f"SIMULATED gate={result['gate_status']} v{result['version']}")
@@ -531,10 +550,11 @@ def ai_result_page(proposal_id: str, request: Request):
     draft_html = render_markdown(drafts[0]["content"]) if drafts else ""
     maj = sum(1 for f in findings if f["severity"] == "MAJ")
     minr = sum(1 for f in findings if f["severity"] == "MIN")
+    has_result = bool(drafts)
     return render(request, "ai_result.html", f"AI result {proposal_id}", user=user, p=dict(p),
                   drafts=drafts, latest=latest, findings=findings,
                   report=dict(report) if report else None, checklist=checklist, directives=directives,
-                  draft_html=draft_html, maj=maj, minr=minr)
+                  draft_html=draft_html, maj=maj, minr=minr, has_result=has_result)
 
 @app.get("/admin/users")
 def admin_users_page(request: Request):
@@ -768,3 +788,45 @@ def proposal_pdf(proposal_id: str, request: Request):
 @app.get("/proposals/{proposal_id}/document.docx")
 def proposal_docx(proposal_id: str, request: Request):
     return _serve_doc(proposal_id, request, "docx")
+
+@app.get("/admin/analytics")
+def admin_analytics_page(request: Request):
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["admin"])
+
+    by_status = [dict(r) for r in conn.execute(
+        "SELECT status, COUNT(*) AS n FROM proposals GROUP BY status ORDER BY n DESC").fetchall()]
+    by_dept = [dict(r) for r in conn.execute(
+        "SELECT department, COUNT(*) AS n FROM proposals GROUP BY department ORDER BY n DESC").fetchall()]
+
+    gate_rows = [dict(r) for r in conn.execute(
+        "SELECT p.id, (SELECT gate_status FROM verification_reports v WHERE v.proposal_id=p.id "
+        "ORDER BY draft_version DESC, id DESC LIMIT 1) AS g FROM proposals p WHERE p.status != 'Deleted'"
+    ).fetchall()]
+    gate_health = {"FORMATTED FOR HUMAN VERIFICATION": 0, "RETURNED FOR REVISION": 0, "Not run": 0}
+    for r in gate_rows:
+        key = r["g"] or "Not run"
+        gate_health[key] = gate_health.get(key, 0) + 1
+
+    users_by_role = [dict(r) for r in conn.execute(
+        "SELECT role, COUNT(*) AS n, SUM(active) AS active FROM users GROUP BY role ORDER BY role").fetchall()]
+
+    seven_days_ago = utcnow()[:10]
+    recent = {
+        "created": conn.execute("SELECT COUNT(*) AS n FROM proposals WHERE substr(created_at,1,10) >= date('now','-7 day')").fetchone()["n"],
+        "submitted": conn.execute("SELECT COUNT(*) AS n FROM proposals WHERE submitted_at IS NOT NULL AND substr(submitted_at,1,10) >= date('now','-7 day')").fetchone()["n"],
+        "decided": conn.execute("SELECT COUNT(*) AS n FROM reviews WHERE substr(created_at,1,10) >= date('now','-7 day')").fetchone()["n"],
+    }
+
+    kb_docs = conn.execute("SELECT COUNT(*) AS n FROM kb_documents").fetchone()["n"]
+    kb_versions = conn.execute("SELECT COUNT(*) AS n FROM kb_versions").fetchone()["n"]
+    skill_versions = conn.execute("SELECT COUNT(*) AS n FROM skill_file_versions").fetchone()["n"]
+    skill_active = conn.execute("SELECT COUNT(*) AS n FROM skill_file_versions WHERE is_active=1").fetchone()["n"]
+
+    conn.close()
+    return render(request, "admin_analytics.html", "Analytics", user=user,
+                  by_status=by_status, by_dept=by_dept, gate_health=gate_health,
+                  users_by_role=users_by_role, recent=recent,
+                  kb_docs=kb_docs, kb_versions=kb_versions,
+                  skill_versions=skill_versions, skill_active=skill_active)

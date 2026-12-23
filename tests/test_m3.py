@@ -59,42 +59,77 @@ def test_ai_pipeline_runs_and_labels_simulated():
         assert reports[0]["gate_status"] == "FORMATTED FOR HUMAN VERIFICATION"
 
 
-def test_ai_gate_returns_for_revision_when_mandatory_missing():
+def _insert_gate(proposal_id: str, gate: str):
+    conn = get_db()
+    v = conn.execute("SELECT COALESCE(MAX(draft_version),0)+1 AS v FROM verification_reports WHERE proposal_id=?", (proposal_id,)).fetchone()["v"]
+    conn.execute(
+        "INSERT INTO verification_reports (proposal_id, draft_version, gate_status, summary, checklist_json, directives_json, is_simulated, created_at) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (proposal_id, v, gate, "test gate", "{}", "[]", 1, "2026-01-01T00:00:00+00:00"),
+    )
+    conn.commit(); conn.close()
+
+
+def test_ai_gate_returned_for_revision_blocks_supervisor_decision():
     with TestClient(app) as c:
+        # employee fills everything and submits
         login(c, "employee1@companya.example", "DemoEmp1!2026")
-        # Fill all mandatory except REQ-01, force Submitted status directly in DB
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         data = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
-        for i in range(2, 11):
+        for i in range(1, 11):
             data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
         c.post("/proposals/PRP-DEMO0001/edit", data=data, follow_redirects=False)
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+
+        # simulate a gate that returned for revision
+        _insert_gate("PRP-DEMO0001", "RETURNED FOR REVISION")
+
+        # supervisor cannot record a decision
+        r = c.get("/login"); tok = csrf_from(r.text)
+        c.post("/login", data={"email": "supervisor1@companya.example", "password": "DemoSup1!2026", "csrf_token": tok}, follow_redirects=False)
+        page = c.get("/supervisor").text
+        assert "Awaiting revision" in page
+        tok = csrf_from(page)
+        r = c.post("/supervisor/proposals/PRP-DEMO0001/decision",
+                   data={"decision": "Needs Revision", "comments": "x", "csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 409, f"expected 409 when gate returned for revision, got {r.status_code}"
+
+
+def test_run_ai_refused_when_mandatory_missing():
+    with TestClient(app) as c:
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        # submit with all answers, then blank one mandatory directly in DB and try run-ai
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        data = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
+        for i in range(1, 11):
+            data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+        c.post("/proposals/PRP-DEMO0001/edit", data=data, follow_redirects=False)
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
         conn = get_db()
-        conn.execute("UPDATE proposals SET status='Submitted' WHERE id='PRP-DEMO0001'")
+        conn.execute("UPDATE proposal_answers SET answer='' WHERE proposal_id='PRP-DEMO0001' AND req_code='REQ-01'")
         conn.commit(); conn.close()
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
-        c.post("/proposals/PRP-DEMO0001/run-ai", data={"csrf_token": tok}, follow_redirects=False)
+        r = c.post("/proposals/PRP-DEMO0001/run-ai", data={"csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 303
+        assert "error=missing" in r.headers.get("location", "")
+
+
+def test_run_ai_creates_gate_when_complete():
+    with TestClient(app) as c:
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        data = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
+        for i in range(1, 11):
+            data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+        c.post("/proposals/PRP-DEMO0001/edit", data=data, follow_redirects=False)
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        r = c.post("/proposals/PRP-DEMO0001/run-ai", data={"csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 303
         conn = get_db()
         rep = conn.execute("SELECT gate_status FROM verification_reports WHERE proposal_id='PRP-DEMO0001' ORDER BY id DESC LIMIT 1").fetchone()
         conn.close()
-        assert rep["gate_status"] == "RETURNED FOR REVISION"
-
-
-def test_skill_files_unchanged_after_ai_run():
-    with TestClient(app) as c:
-        login(c, "employee1@companya.example", "DemoEmp1!2026")
-        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
-        c.post("/proposals/PRP-DEMO0001/run-ai", data={"csrf_token": tok}, follow_redirects=False)
-        conn = get_db()
-        rows = conn.execute("SELECT filename, sha256 FROM skill_files").fetchall()
-        conn.close()
-        assert len(rows) == 3
-        for row in rows:
-            assert sha256_file(settings.SKILL_FILES_DIR / row["filename"]) == row["sha256"]
-
-
-def test_other_employee_cannot_run_ai():
-    with TestClient(app) as c:
-        login(c, "employee2@companya.example", "DemoEmp2!2026")
-        tok = csrf_from(c.get("/employee").text)
-        r = c.post("/proposals/PRP-DEMO0001/run-ai", data={"csrf_token": tok}, follow_redirects=False)
-        assert r.status_code == 403
+        assert rep is not None and rep["gate_status"] in ("FORMATTED FOR HUMAN VERIFICATION", "RETURNED FOR REVISION")

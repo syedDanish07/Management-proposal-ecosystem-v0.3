@@ -52,7 +52,12 @@ def test_submit_blocked_when_mandatory_missing():
         login(c, "employee1@companya.example", "DemoEmp1!2026")
         tok = csrf_from(c.get("/employee").text)
         r = c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
-        assert r.status_code == 400, f"expected 400 when mandatory missing, got {r.status_code}"
+        assert r.status_code == 303, f"expected redirect when mandatory missing, got {r.status_code}"
+        assert "error=missing" in r.headers.get("location", "")
+        conn = get_db()
+        st = conn.execute("SELECT status FROM proposals WHERE id='PRP-DEMO0001'").fetchone()["status"]
+        conn.close()
+        assert st == "Draft", f"proposal should stay Draft, got {st}"
 
 
 def test_submit_success_and_lock_and_notify_supervisor():
