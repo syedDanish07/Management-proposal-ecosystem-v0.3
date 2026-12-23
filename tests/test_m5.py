@@ -37,8 +37,13 @@ def fill_submit(c, pid):
     tok = csrf_from(c.get(f"/proposals/{pid}/edit").text)
     data = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
     for i in range(1, 11):
-        data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+        data[f"ans_REQ-{i:02d}"] = f"Detailed test answer for REQ-{i:02d} covering problem, objective, resources and evidence clearly."
     c.post(f"/proposals/{pid}/edit", data=data, follow_redirects=False)
+    for i in range(1, 11):
+        tok2 = csrf_from(c.get(f"/proposals/{pid}/edit").text)
+        c.post(f"/proposals/{pid}/evidence",
+               data={"csrf_token": tok2, "req_code": f"REQ-{i:02d}", "link_url": f"https://example.org/ev{i:02d}"},
+               follow_redirects=False)
     tok = csrf_from(c.get(f"/proposals/{pid}/edit").text)
     c.post(f"/proposals/{pid}/submit", data={"csrf_token": tok}, follow_redirects=False)
 
@@ -56,7 +61,7 @@ def test_owner_can_download_draft_pdf_and_docx_with_not_verified_banner():
         assert "wordprocessingml" in r.headers["content-type"]
         txt = docx_text(r.content)
         assert "DRAFT — NOT VERIFIED" in txt
-        assert "Answer 01" in txt
+        assert "Detailed test answer for REQ-01" in txt
 
 
 def test_other_employee_gets_403_on_documents():
@@ -99,10 +104,16 @@ def test_verified_proposal_is_locked():
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         data = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
         for i in range(1, 11):
-            data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+            data[f"ans_REQ-{i:02d}"] = f"Detailed test answer for REQ-{i:02d} covering problem, objective, resources and evidence clearly."
         c.post("/proposals/PRP-DEMO0001/edit", data=data, follow_redirects=False)
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
-        # add an evidence file BEFORE submitting (evidence is locked while under review)
+        # add evidence for every REQ before submitting (AI quality gate checks all)
+        for i in range(1, 11):
+            tok2 = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+            c.post("/proposals/PRP-DEMO0001/evidence",
+                   data={"csrf_token": tok2, "req_code": f"REQ-{i:02d}", "link_url": f"https://example.org/ev{i:02d}"},
+                   follow_redirects=False)
+        # also add one file evidence on REQ-01 (used later by delete test)
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         c.post("/proposals/PRP-DEMO0001/evidence",
                data={"csrf_token": tok, "req_code": "REQ-01", "link_url": ""},

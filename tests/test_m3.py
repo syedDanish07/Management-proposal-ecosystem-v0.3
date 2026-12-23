@@ -24,8 +24,14 @@ def fill_and_submit(client, pid):
     tok = csrf_from(client.get(f"/proposals/{pid}/edit").text)
     data = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
     for i in range(1, 11):
-        data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+        data[f"ans_REQ-{i:02d}"] = f"Detailed test answer for REQ-{i:02d} covering problem, objective, resources and evidence clearly."
     client.post(f"/proposals/{pid}/edit", data=data, follow_redirects=False)
+    # attach evidence link for every REQ so the AI quality gate passes
+    for i in range(1, 11):
+        tok2 = csrf_from(client.get(f"/proposals/{pid}/edit").text)
+        client.post(f"/proposals/{pid}/evidence",
+                    data={"csrf_token": tok2, "req_code": f"REQ-{i:02d}", "link_url": f"https://example.org/ev{i:02d}"},
+                    follow_redirects=False)
     tok = csrf_from(client.get(f"/proposals/{pid}/edit").text)
     client.post(f"/proposals/{pid}/submit", data={"csrf_token": tok}, follow_redirects=False)
 
@@ -77,7 +83,7 @@ def test_ai_gate_returned_for_revision_blocks_supervisor_decision():
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         data = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
         for i in range(1, 11):
-            data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+            data[f"ans_REQ-{i:02d}"] = f"Detailed test answer for REQ-{i:02d} covering problem, objective, resources and evidence clearly."
         c.post("/proposals/PRP-DEMO0001/edit", data=data, follow_redirects=False)
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
@@ -104,7 +110,7 @@ def test_run_ai_refused_when_mandatory_missing():
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         data = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
         for i in range(1, 11):
-            data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+            data[f"ans_REQ-{i:02d}"] = f"Detailed test answer for REQ-{i:02d} covering problem, objective, resources and evidence clearly."
         c.post("/proposals/PRP-DEMO0001/edit", data=data, follow_redirects=False)
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
@@ -123,7 +129,7 @@ def test_run_ai_creates_gate_when_complete():
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         data = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
         for i in range(1, 11):
-            data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+            data[f"ans_REQ-{i:02d}"] = f"Detailed test answer for REQ-{i:02d} covering problem, objective, resources and evidence clearly."
         c.post("/proposals/PRP-DEMO0001/edit", data=data, follow_redirects=False)
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
@@ -143,7 +149,7 @@ def test_gate_returned_for_revision_unlocks_editing():
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         data = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
         for i in range(1, 11):
-            data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+            data[f"ans_REQ-{i:02d}"] = f"Detailed test answer for REQ-{i:02d} covering problem, objective, resources and evidence clearly."
         data["ans_REQ-05"] = ""   # conditional requirement left empty
         c.post("/proposals/PRP-DEMO0001/edit", data=data, follow_redirects=False)
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)

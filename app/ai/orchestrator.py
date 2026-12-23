@@ -4,6 +4,37 @@ from app.ai.providers.simulated import SimulatedProvider
 from app.database import utcnow
 
 
+def _quality_findings(conn, proposal_id, answers):
+    """SIMULATED quality rule: flag too-brief answers and missing evidence per REQ."""
+    findings = []
+    reqs = [r["code"] for r in conn.execute(
+        "SELECT code FROM requirement_definitions ORDER BY code"
+    ).fetchall()]
+    for code in reqs:
+        ans = (answers.get(code) or "").strip()
+        if not ans or ans.upper() == "N/A":
+            continue
+        n_ev = conn.execute(
+            "SELECT COUNT(*) AS n FROM evidence WHERE proposal_id=? AND req_code=?",
+            (proposal_id, code),
+        ).fetchone()["n"]
+        if len(ans) < 80:
+            findings.append({
+                "issue_id": f"MAJ-{code}-LEN", "severity": "MAJ", "location": code,
+                "category": "Clarity",
+                "finding": f"{code} answer is too brief ({len(ans)} chars).",
+                "remediation": f"Expand {code} with a specific, detailed answer (at least 80 characters).",
+            })
+        if n_ev == 0:
+            findings.append({
+                "issue_id": f"MAJ-{code}-EV", "severity": "MAJ", "location": code,
+                "category": "Evidence",
+                "finding": f"{code} has no supporting evidence attached.",
+                "remediation": f"Attach at least one evidence link or file for {code}.",
+            })
+    return findings
+
+
 def get_provider():
     # To connect a real provider later, return it here — no other changes needed.
     return SimulatedProvider()
@@ -21,6 +52,7 @@ def run_pipeline(conn, proposal_id: str) -> dict:
 
     draft = provider.generate_draft(inputs, texts["management_proposal_v0_1.md"])
     findings = provider.critique(draft, p["title"], texts["critique_skill_file_v0_1.md"])
+    findings = findings + _quality_findings(conn, proposal_id, answers)
     report = provider.verify_and_format(draft, findings, texts["formatting_verification_skill_file_v0_1.md"])
 
     next_version = (conn.execute(

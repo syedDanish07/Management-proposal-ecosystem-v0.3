@@ -95,7 +95,7 @@ def test_unauthorised_users_cannot_record_review_decision():
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         d = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
         for i in range(1, 11):
-            d[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+            d[f"ans_REQ-{i:02d}"] = f"Detailed test answer for REQ-{i:02d} covering problem, objective, resources and evidence clearly."
         c.post("/proposals/PRP-DEMO0001/edit", data=d, follow_redirects=False)
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)

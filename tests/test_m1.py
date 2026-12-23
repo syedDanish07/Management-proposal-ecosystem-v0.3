@@ -49,12 +49,12 @@ def test_save_answers_persists_and_shows_status():
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         data = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
         for i in range(1, 11):
-            data[f"ans_REQ-{i:02d}"] = f"Answer for REQ-{i:02d}"
+            data[f"ans_REQ-{i:02d}"] = f"Detailed test answer for REQ-{i:02d} covering problem, objective, resources and evidence clearly."
         data["ans_REQ-05"] = "N/A"
         r = c.post("/proposals/PRP-DEMO0001/edit", data=data, follow_redirects=False)
         assert r.status_code == 303
         page = c.get("/proposals/PRP-DEMO0001/edit").text
-        assert "Answer for REQ-01" in page
+        assert "Detailed test answer for REQ-01" in page
         assert "N/A reason pending" in page
 
 

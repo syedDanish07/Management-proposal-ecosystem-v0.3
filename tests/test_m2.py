@@ -49,10 +49,17 @@ def fill_all(client, pid, na_req05=False):
     tok = csrf_from(client.get(f"/proposals/{pid}/edit").text)
     data = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
     for i in range(1, 11):
-        data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+        data[f"ans_REQ-{i:02d}"] = f"Detailed test answer for REQ-{i:02d} covering problem, objective, resources and evidence clearly."
     if na_req05:
         data["ans_REQ-05"] = "N/A"
-    return client.post(f"/proposals/{pid}/edit", data=data, follow_redirects=False)
+    r = client.post(f"/proposals/{pid}/edit", data=data, follow_redirects=False)
+    # attach evidence link for every REQ so the AI quality gate passes
+    for i in range(1, 11):
+        tok2 = csrf_from(client.get(f"/proposals/{pid}/edit").text)
+        client.post(f"/proposals/{pid}/evidence",
+                    data={"csrf_token": tok2, "req_code": f"REQ-{i:02d}", "link_url": f"https://example.org/ev{i:02d}"},
+                    follow_redirects=False)
+    return r
 
 
 def test_submit_blocked_when_mandatory_missing():
@@ -98,8 +105,13 @@ def test_supervisor_decision_notifies_owner_and_revision_allows_edit():
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         d = {"csrf_token": tok, "title": "Demo: Office Supplies Process Review"}
         for i in range(1, 11):
-            d[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+            d[f"ans_REQ-{i:02d}"] = f"Detailed test answer for REQ-{i:02d} covering problem, objective, resources and evidence clearly."
         c.post("/proposals/PRP-DEMO0001/edit", data=d, follow_redirects=False)
+        for i in range(1, 11):
+            tok2 = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+            c.post("/proposals/PRP-DEMO0001/evidence",
+                   data={"csrf_token": tok2, "req_code": f"REQ-{i:02d}", "link_url": f"https://example.org/ev{i:02d}"},
+                   follow_redirects=False)
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
         _run_ai_for(c, "PRP-DEMO0001")
@@ -148,7 +160,7 @@ def test_supervisor_can_view_review_page_with_answers_and_evidence():
         login(c, "supervisor1@companya.example", "DemoSup1!2026")
         r = c.get("/supervisor/proposals/PRP-DEMO0001")
         assert r.status_code == 200
-        assert "Answer 01" in r.text
+        assert "Detailed test answer for REQ-01" in r.text
         assert "https://example.org/ev" in r.text
         assert "Record decision" in r.text
         logout(c)
