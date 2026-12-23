@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Proposal {{ p.id }}</h1>
+<div class="card">
+  <p><strong>Title:</strong> {{ p.title }}</p>
+  <p><strong>Department:</strong> {{ p.department }}</p>
+  <p><strong>Owner:</strong> {{ p.display_name }} ({{ p.email }})</p>
+  <p><strong>Status:</strong> {{ p.status }}</p>
+  <p><strong>Assigned reviewer:</strong> {{ p.reviewer_name or 'Unassigned' }}</p>
+</div>
+<div class="card">
+  <h3>Review decisions</h3>
+  <table>
+    <tr><th>Reviewer</th><th>Decision</th><th>Comments</th><th>When</th></tr>
+    {% for r in reviews %}
+    <tr><td>{{ r.reviewer_name }}</td><td>{{ r.decision }}</td><td>{{ r.comments or '' }}</td><td>{{ r.created_at }}</td></tr>
+    {% else %}
+    <tr><td colspan="4" class="muted">No decisions recorded.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

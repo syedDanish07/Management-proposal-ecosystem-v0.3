@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Supervisor Review Queue</h1>
+<div class="card">
+  <table>
+    <tr><th>ID</th><th>Title</th><th>Department</th><th>Status</th><th>Action</th></tr>
+    {% for p in proposals %}
+    <tr>
+      <td>{{ p.id }}</td><td>{{ p.title }}</td><td>{{ p.department }}</td><td>{{ p.status }}</td>
+      <td>
+        <form method="post" action="/supervisor/proposals/{{ p.id }}/decision" class="row">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <select name="decision" style="max-width:260px">
+            <option>Verified — Ready for Delivery</option>
+            <option>Needs Revision</option>
+            <option>Insufficient Supporting Evidence</option>
+          </select>
+          <input name="comments" placeholder="Comments" style="max-width:220px">
+          <button class="btn" type="submit">Record decision</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">No proposals in queue.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+<div class="card">
+  <h3>Recent review decisions</h3>
+  <table>
+    <tr><th>Proposal</th><th>Decision</th><th>Comments</th><th>When</th></tr>
+    {% for r in reviews %}
+    <tr><td>{{ r.proposal_id }}</td><td>{{ r.decision }}</td><td>{{ r.comments or '' }}</td><td>{{ r.created_at }}</td></tr>
+    {% else %}
+    <tr><td colspan="4" class="muted">No decisions recorded yet.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

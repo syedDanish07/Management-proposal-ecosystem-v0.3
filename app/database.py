@@ -1,0 +1,86 @@
+"""Company A — Management Proposal Ecosystem: SQLite database layer."""
+import sqlite3
+from datetime import datetime, timezone
+from app.config import settings
+
+
+def utcnow() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def get_db():
+    settings.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(settings.DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT UNIQUE NOT NULL,
+    display_name TEXT NOT NULL,
+    department TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('employee','supervisor','admin')),
+    password_hash TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS proposals (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    owner_id INTEGER NOT NULL REFERENCES users(id),
+    department TEXT NOT NULL,
+    assigned_reviewer_id INTEGER REFERENCES users(id),
+    status TEXT NOT NULL DEFAULT 'Draft',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    proposal_id TEXT NOT NULL REFERENCES proposals(id),
+    reviewer_id INTEGER NOT NULL REFERENCES users(id),
+    decision TEXT NOT NULL,
+    comments TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_id INTEGER,
+    action TEXT NOT NULL,
+    entity TEXT,
+    entity_id TEXT,
+    detail TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS skill_files (
+    filename TEXT PRIMARY KEY,
+    sha256 TEXT NOT NULL,
+    version TEXT NOT NULL,
+    read_only INTEGER NOT NULL DEFAULT 1,
+    loaded_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS methodology_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    topic TEXT NOT NULL,
+    note TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS requirement_definitions (
+    code TEXT PRIMARY KEY,
+    framework TEXT NOT NULL,
+    question TEXT NOT NULL,
+    requirement_type TEXT NOT NULL
+);
+"""
+
+
+def init_db():
+    conn = get_db()
+    conn.executescript(SCHEMA)
+    conn.commit()
+    return conn

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Administrator Portal</h1>
+<div class="row">
+  <div class="col card">
+    <h3>Users</h3>
+    <table>
+      <tr><th>Name</th><th>Email</th><th>Role</th><th>Department</th></tr>
+      {% for u in users %}
+      <tr><td>{{ u.display_name }}</td><td>{{ u.email }}</td><td><span class="badge role-{{ u.role }}">{{ u.role }}</span></td><td>{{ u.department }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+  <div class="col card">
+    <h3>Skill Files (read-only, SHA-256 verified)</h3>
+    <table>
+      <tr><th>File</th><th>Version</th><th>SHA-256</th></tr>
+      {% for s in skill_files %}
+      <tr><td>{{ s.filename }}</td><td>{{ s.version }}</td><td style="font-family:monospace;font-size:11px">{{ s.sha256[:16] }}…</td></tr>
+      {% endfor %}
+    </table>
+    <p class="muted">Knowledge Base is separate and currently has no supplied content.</p>
+  </div>
+</div>
+<div class="card">
+  <h3>Methodology note (FPPT discrepancy)</h3>
+  {% for n in notes %}<p>{{ n.note }}</p>{% endfor %}
+</div>
+<div class="card">
+  <h3>Recent Audit Log</h3>
+  <table>
+    <tr><th>When</th><th>Actor</th><th>Action</th><th>Entity</th><th>Detail</th></tr>
+    {% for a in audit %}
+    <tr><td>{{ a.created_at }}</td><td>{{ a.actor_id or '—' }}</td><td>{{ a.action }}</td><td>{{ a.entity }} {{ a.entity_id or '' }}</td><td>{{ a.detail or '' }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

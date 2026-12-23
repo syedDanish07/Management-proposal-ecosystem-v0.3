@@ -1,0 +1,21 @@
+# Environment and secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Databases
+data/*.db
+data/*.sqlite3
+
+# Private uploads
+private_uploads/*
+!private_uploads/.gitkeep
+
+# OS / editor
+.DS_Store
+*.swp

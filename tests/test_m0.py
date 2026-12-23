@@ -1,0 +1,112 @@
+"""Milestone 0 acceptance tests — Company A Management Proposal Ecosystem."""
+import os
+import re
+import tempfile
+from pathlib import Path
+
+TMP_DB = Path(tempfile.gettempdir()) / "mpe_m0_test.db"
+if TMP_DB.exists():
+    TMP_DB.unlink()
+os.environ["MPE_DB_PATH"] = str(TMP_DB)
+os.environ["SEED_DEMO_DATA"] = "true"
+
+from fastapi.testclient import TestClient  # noqa: E402
+from app.main import app  # noqa: E402
+from app.config import settings  # noqa: E402
+from app.database import get_db  # noqa: E402
+from app.services.bootstrap import sha256_file  # noqa: E402
+
+
+def csrf_from(html: str) -> str:
+    m = re.search(r'name="csrf_token" value="([^"]+)"', html)
+    assert m, "csrf token not found in page"
+    return m.group(1)
+
+
+def login(client, email: str, password: str):
+    r = client.get("/login")
+    tok = csrf_from(r.text)
+    r = client.post("/login", data={"email": email, "password": password, "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303, f"login failed for {email}: {r.status_code} {r.text[:200]}"
+
+
+def logout(client):
+    r = client.get("/employee")
+    tok = csrf_from(r.text) if 'csrf_token' in r.text else csrf_from(client.get("/login").text)
+    client.post("/logout", data={"csrf_token": tok}, follow_redirects=False)
+
+
+def test_health():
+    with TestClient(app) as c:
+        r = c.get("/health")
+        assert r.status_code == 200
+        assert r.json()["status"] == "ok"
+
+
+def test_login_and_role_dashboards():
+    with TestClient(app) as c:
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        assert c.get("/employee").status_code == 200
+        logout(c)
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        assert c.get("/supervisor").status_code == 200
+        logout(c)
+        login(c, "admin@companya.example", "DemoAdmin!2026")
+        assert c.get("/admin").status_code == 200
+
+
+def test_employee_cannot_view_other_employee_proposal():
+    with TestClient(app) as c:
+        login(c, "employee2@companya.example", "DemoEmp2!2026")
+        r = c.get("/proposals/PRP-DEMO0001")
+        assert r.status_code == 403, f"expected 403, got {r.status_code}"
+        logout(c)
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        r = c.get("/proposals/PRP-DEMO0001")
+        assert r.status_code == 200
+
+
+def test_unauthorised_users_cannot_record_review_decision():
+    with TestClient(app) as c:
+        login(c, "employee2@companya.example", "DemoEmp2!2026")
+        tok = csrf_from(c.get("/employee").text)
+        r = c.post("/supervisor/proposals/PRP-DEMO0001/decision",
+                   data={"decision": "Verified — Ready for Delivery", "comments": "x", "csrf_token": tok},
+                   follow_redirects=False)
+        assert r.status_code == 403, f"employee should be blocked, got {r.status_code}"
+        logout(c)
+        login(c, "admin@companya.example", "DemoAdmin!2026")
+        tok = csrf_from(c.get("/admin").text)
+        r = c.post("/supervisor/proposals/PRP-DEMO0001/decision",
+                   data={"decision": "Verified — Ready for Delivery", "comments": "x", "csrf_token": tok},
+                   follow_redirects=False)
+        assert r.status_code == 403, f"admin should be blocked, got {r.status_code}"
+        logout(c)
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        tok = csrf_from(c.get("/supervisor").text)
+        r = c.post("/supervisor/proposals/PRP-DEMO0001/decision",
+                   data={"decision": "Needs Revision", "comments": "Add cost evidence", "csrf_token": tok},
+                   follow_redirects=False)
+        assert r.status_code == 303, f"supervisor should succeed, got {r.status_code}"
+
+
+def test_skill_files_preserved_and_hash_matches():
+    with TestClient(app):
+        conn = get_db()
+        rows = [dict(r) for r in conn.execute("SELECT * FROM skill_files").fetchall()]
+        conn.close()
+        assert len(rows) == 3, f"expected 3 skill files, got {len(rows)}"
+        for row in rows:
+            p = settings.SKILL_FILES_DIR / row["filename"]
+            assert p.exists()
+            assert sha256_file(p) == row["sha256"]
+
+
+def test_fppt_five_component_note_and_kb_separate():
+    with TestClient(app):
+        conn = get_db()
+        note = conn.execute("SELECT note FROM methodology_notes WHERE topic='FPPT_DISCREPANCY'").fetchone()
+        conn.close()
+        assert note
+        assert "Financial, Political, Physical readiness, Time, Testing" in note["note"]
+        assert settings.KNOWLEDGE_BASE_DIR != settings.SKILL_FILES_DIR

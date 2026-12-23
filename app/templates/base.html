@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ title }} · Company A — Management Proposal Ecosystem</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">Company A · Management Proposal Ecosystem <span class="tag">M0</span></div>
+  <div class="nav">
+  {% if user %}
+    <span class="badge role-{{ user.role }}">{{ user.role|upper }}</span>
+    <span>{{ user.display_name }}</span>
+    {% if user.role == 'employee' %}<a href="/employee">My Proposals</a>{% endif %}
+    {% if user.role == 'supervisor' %}<a href="/supervisor">Review Queue</a>{% endif %}
+    {% if user.role == 'admin' %}<a href="/admin">Admin</a>{% endif %}
+    <form method="post" action="/logout" style="display:inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn-link">Sign out</button>
+    </form>
+  {% endif %}
+  </div>
+</header>
+<main class="container">
+  {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

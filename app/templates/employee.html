@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>My Proposals</h1>
+<div class="card">
+  <h3>Create a new draft proposal</h3>
+  <form method="post" action="/employee/proposals">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="title">Proposal title</label>
+    <input id="title" name="title" required placeholder="e.g. Staff Portal Upgrade">
+    <button class="btn" type="submit">Create draft</button>
+  </form>
+</div>
+<div class="card">
+  <h3>Your proposals</h3>
+  <table>
+    <tr><th>ID</th><th>Title</th><th>Status</th><th>Created</th><th></th></tr>
+    {% for p in proposals %}
+    <tr>
+      <td>{{ p.id }}</td><td>{{ p.title }}</td><td>{{ p.status }}</td><td>{{ p.created_at }}</td>
+      <td><a href="/proposals/{{ p.id }}">Open</a></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">No proposals yet.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}
