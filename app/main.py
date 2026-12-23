@@ -200,3 +200,25 @@ def admin_dashboard(request: Request):
     audit_rows = [dict(r) for r in conn.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT 25").fetchall()]
     conn.close()
     return render(request, "admin.html", "Admin", user=user, users=users, skill_files=skill_files, notes=notes, audit=audit_rows)
+
+@app.post("/employee/proposals/{proposal_id}/delete")
+def delete_proposal(proposal_id: str, request: Request, csrf_token: str = Form(...)):
+    check_csrf(request, csrf_token)
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["employee"])
+    p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
+    if not p:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Proposal not found")
+    if p["owner_id"] != user["id"]:
+        audit(conn, user["id"], "DELETE_DENIED", "proposal", proposal_id, "Employee attempted to delete another employee's proposal")
+        conn.close()
+        raise HTTPException(status_code=403, detail="Forbidden: you may only delete your own proposals")
+    if p["status"] != "Draft":
+        conn.close()
+        raise HTTPException(status_code=409, detail="Only Draft proposals can be deleted; reviewed proposals are preserved")
+    conn.execute("DELETE FROM proposals WHERE id=?", (proposal_id,))
+    audit(conn, user["id"], "DELETE_PROPOSAL", "proposal", proposal_id, p["title"])
+    conn.close()
+    return RedirectResponse("/employee", status_code=303)

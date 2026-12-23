@@ -110,3 +110,29 @@ def test_fppt_five_component_note_and_kb_separate():
         assert note
         assert "Financial, Political, Physical readiness, Time, Testing" in note["note"]
         assert settings.KNOWLEDGE_BASE_DIR != settings.SKILL_FILES_DIR
+
+
+def test_delete_proposal_owner_only_and_draft_only():
+    with TestClient(app) as c:
+        # Employee 2 tries to delete Employee 1's demo proposal -> must be blocked
+        login(c, "employee2@companya.example", "DemoEmp2!2026")
+        tok = csrf_from(c.get("/employee").text)
+        r = c.post("/employee/proposals/PRP-DEMO0001/delete", data={"csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 403, f"employee2 should be blocked, got {r.status_code}"
+        logout(c)
+
+        # Employee 1 creates a new draft, then deletes it
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        tok = csrf_from(c.get("/employee").text)
+        r = c.post("/employee/proposals", data={"title": "Typo Draft To Delete", "csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 303
+        page = c.get("/employee").text
+        import re as _re
+        m = _re.search(r"/employee/proposals/(PRP-[A-Z0-9]+)/delete", page)
+        assert m, "delete form not found for new draft"
+        new_pid = m.group(1)
+        tok = csrf_from(page)
+        r = c.post(f"/employee/proposals/{new_pid}/delete", data={"csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 303, f"owner delete failed: {r.status_code}"
+        # confirm it is gone
+        assert c.get(f"/proposals/{new_pid}").status_code == 404

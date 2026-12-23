@@ -17,7 +17,15 @@
     {% for p in proposals %}
     <tr>
       <td>{{ p.id }}</td><td>{{ p.title }}</td><td>{{ p.status }}</td><td>{{ p.created_at }}</td>
-      <td><a href="/proposals/{{ p.id }}">Open</a></td>
+      <td>
+        <a href="/proposals/{{ p.id }}">Open</a>
+        {% if p.status == 'Draft' %}
+        <form method="post" action="/employee/proposals/{{ p.id }}/delete" style="display:inline" onsubmit="return confirm('Delete this draft proposal?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn-link" style="color:#991b1b">Delete</button>
+        </form>
+        {% endif %}
+      </td>
     </tr>
     {% else %}
     <tr><td colspan="5" class="muted">No proposals yet.</td></tr>
