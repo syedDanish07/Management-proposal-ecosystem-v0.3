@@ -1,7 +1,8 @@
-"""Company A — Management Proposal Ecosystem: demo seed data.
+"""Company A — Management Proposal Ecosystem: seed data.
 
-All accounts, names, departments and proposals below are fictional and
-exist only for training and demonstration.
+Requirement definitions, the methodology note and skill-file hashes are always
+seeded (the system needs them). Demo users and the demo proposal are gated by
+SEED_DEMO_DATA so they can be switched off without breaking the intake form.
 """
 import hashlib
 from app.config import settings
@@ -36,29 +37,13 @@ REQUIREMENTS = [
 ]
 
 
-def seed_all(conn):
-    for email, name, dept, role, pw in DEMO_USERS:
-        if not conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone():
-            conn.execute(
-                "INSERT INTO users (email, display_name, department, role, password_hash) VALUES (?,?,?,?,?)",
-                (email, name, dept, role, hash_password(pw)),
-            )
-
-    emp1 = conn.execute("SELECT id FROM users WHERE email = ?", ("employee1@companya.example",)).fetchone()["id"]
-    sup1 = conn.execute("SELECT id FROM users WHERE email = ?", ("supervisor1@companya.example",)).fetchone()["id"]
-
-    if not conn.execute("SELECT id FROM proposals WHERE id = ?", ("PRP-DEMO0001",)).fetchone():
-        conn.execute(
-            "INSERT INTO proposals (id, title, owner_id, department, assigned_reviewer_id, status, created_at) VALUES (?,?,?,?,?,?,?)",
-            ("PRP-DEMO0001", "Demo: Office Supplies Process Review", emp1, "Operations", sup1, "Draft", utcnow()),
-        )
-
+def seed_system(conn):
+    """Always seeded — requirement definitions, methodology note, skill-file hashes."""
     for code, fw, q, rt in REQUIREMENTS:
         conn.execute(
             "INSERT OR IGNORE INTO requirement_definitions (code, framework, question, requirement_type) VALUES (?,?,?,?)",
             (code, fw, q, rt),
         )
-
     if not conn.execute("SELECT id FROM methodology_notes WHERE topic = ?", ("FPPT_DISCREPANCY",)).fetchone():
         conn.execute(
             "INSERT INTO methodology_notes (topic, note) VALUES (?,?)",
@@ -66,11 +51,33 @@ def seed_all(conn):
              "Governing system definition: FPPT has 5 components (Financial, Political, Physical readiness, Time, Testing). "
              "Original Skill Files describe 4 components and place Testing under OSIT. Originals preserved unchanged."),
         )
-
     for p in sorted(settings.SKILL_FILES_DIR.glob("*.md")):
         conn.execute(
             "INSERT OR REPLACE INTO skill_files (filename, sha256, version, read_only, loaded_at) VALUES (?,?,?,?,?)",
             (p.name, sha256_file(p), "v0.1", 1, utcnow()),
         )
-
     conn.commit()
+
+
+def seed_demo(conn):
+    """Demo users + demo proposal only — gated by SEED_DEMO_DATA."""
+    for email, name, dept, role, pw in DEMO_USERS:
+        if not conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone():
+            conn.execute(
+                "INSERT INTO users (email, display_name, department, role, password_hash) VALUES (?,?,?,?,?)",
+                (email, name, dept, role, hash_password(pw)),
+            )
+    emp1 = conn.execute("SELECT id FROM users WHERE email = ?", ("employee1@companya.example",)).fetchone()["id"]
+    sup1 = conn.execute("SELECT id FROM users WHERE email = ?", ("supervisor1@companya.example",)).fetchone()["id"]
+    if not conn.execute("SELECT id FROM proposals WHERE id = ?", ("PRP-DEMO0001",)).fetchone():
+        conn.execute(
+            "INSERT INTO proposals (id, title, owner_id, department, assigned_reviewer_id, status, created_at) VALUES (?,?,?,?,?,?,?)",
+            ("PRP-DEMO0001", "Demo: Office Supplies Process Review", emp1, "Operations", sup1, "Draft", utcnow()),
+        )
+    conn.commit()
+
+
+def seed_all(conn):
+    seed_system(conn)
+    if settings.SEED_DEMO_DATA:
+        seed_demo(conn)

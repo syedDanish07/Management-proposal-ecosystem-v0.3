@@ -5,7 +5,7 @@ services:
       - "8000:8000"
     environment:
       APP_ENV: production
-      SECRET_KEY: change-me-before-any-shared-use
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in the host environment before running docker compose}
       SEED_DEMO_DATA: "true"
       MPE_DB_PATH: data/proposal_ecosystem.db
     volumes:

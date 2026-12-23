@@ -96,3 +96,55 @@ def test_other_employee_cannot_edit_or_upload():
                    data={"csrf_token": tok, "req_code": "REQ-01", "link_url": "https://evil.example"},
                    follow_redirects=False)
         assert r.status_code == 403
+
+
+def test_evidence_link_scheme_validation():
+    with TestClient(app) as c:
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        # javascript: link rejected
+        r = c.post("/proposals/PRP-DEMO0001/evidence",
+                   data={"csrf_token": tok, "req_code": "REQ-01", "link_url": "javascript:alert(1)"},
+                   follow_redirects=False)
+        assert r.status_code == 400, f"javascript link should be 400, got {r.status_code}"
+        # data: link rejected
+        r = c.post("/proposals/PRP-DEMO0001/evidence",
+                   data={"csrf_token": tok, "req_code": "REQ-01", "link_url": "data:text/html,<script>alert(1)</script>"},
+                   follow_redirects=False)
+        assert r.status_code == 400
+        # https link accepted
+        r = c.post("/proposals/PRP-DEMO0001/evidence",
+                   data={"csrf_token": tok, "req_code": "REQ-01", "link_url": "https://example.org/evidence"},
+                   follow_redirects=False)
+        assert r.status_code == 303
+        # blank link with a file still works
+        r = c.post("/proposals/PRP-DEMO0001/evidence",
+                   data={"csrf_token": tok, "req_code": "REQ-02", "link_url": ""},
+                   files={"file": ("ok.txt", b"hello", "text/plain")},
+                   follow_redirects=False)
+        assert r.status_code == 303
+
+
+def test_evidence_upload_size_limit():
+    from app.config import settings as _s
+    original = _s.MAX_UPLOAD_BYTES
+    _s.MAX_UPLOAD_BYTES = 1024  # 1 KB for this test
+    try:
+        with TestClient(app) as c:
+            login(c, "employee1@companya.example", "DemoEmp1!2026")
+            tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+            big = b"x" * 2048  # 2 KB — over the 1 KB limit
+            r = c.post("/proposals/PRP-DEMO0001/evidence",
+                       data={"csrf_token": tok, "req_code": "REQ-01", "link_url": ""},
+                       files={"file": ("big.txt", big, "text/plain")},
+                       follow_redirects=False)
+            assert r.status_code == 400, f"over-limit file should be 400, got {r.status_code}"
+            # under the limit still works
+            small = b"y" * 512
+            r = c.post("/proposals/PRP-DEMO0001/evidence",
+                       data={"csrf_token": tok, "req_code": "REQ-01", "link_url": ""},
+                       files={"file": ("small.txt", small, "text/plain")},
+                       follow_redirects=False)
+            assert r.status_code == 303, f"under-limit file should be 303, got {r.status_code}"
+    finally:
+        _s.MAX_UPLOAD_BYTES = original

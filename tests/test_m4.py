@@ -143,3 +143,113 @@ def test_skill_file_version_add_activate_and_originals_unchanged():
         # non-admin blocked
         login(c, "employee1@companya.example", "DemoEmp1!2026")
         assert c.get("/admin/skill-files").status_code == 403
+
+
+def test_admin_analytics_page_and_permissions():
+    with TestClient(app) as c:
+        login(c, "admin@companya.example", "DemoAdmin!2026")
+        r = c.get("/admin/analytics")
+        assert r.status_code == 200
+        assert "Proposals by status" in r.text
+        assert "AI gate health" in r.text
+        logout(c)
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        assert c.get("/admin/analytics").status_code == 403
+        logout(c)
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        assert c.get("/admin/analytics").status_code == 403
+
+
+def test_supervisor_queue_filtered_to_routed_or_unrouted():
+    with TestClient(app) as c:
+        # admin creates a second supervisor and routes Finance to them
+        login(c, "admin@companya.example", "DemoAdmin!2026")
+        tok = csrf_from(c.get("/admin/users").text)
+        c.post("/admin/users", data={
+            "csrf_token": tok, "email": "supervisor2@companya.example", "display_name": "Second Supervisor",
+            "department": "Finance", "role": "supervisor", "password": "DemoSup2!2026",
+        }, follow_redirects=False)
+        conn = get_db()
+        sup2 = conn.execute("SELECT id FROM users WHERE email='supervisor2@companya.example'").fetchone()["id"]
+        conn.close()
+        tok = csrf_from(c.get("/admin/routing").text)
+        c.post("/admin/routing", data={"csrf_token": tok, "department": "Finance", "reviewer_id": sup2}, follow_redirects=False)
+        logout(c)
+
+        # Employee 2 is in Finance -> create + submit a proposal -> routed to sup2
+        login(c, "employee2@companya.example", "DemoEmp2!2026")
+        tok = csrf_from(c.get("/employee").text)
+        c.post("/employee/proposals", data={"title": "Finance Routed Proposal", "csrf_token": tok}, follow_redirects=False)
+        page = c.get("/employee").text
+        import re as _re
+        m = _re.search(r"/proposals/(PRP-[A-Z0-9]+)\"", page)
+        # find the finance proposal id via DB for reliability
+        conn = get_db()
+        pid = conn.execute("SELECT id FROM proposals WHERE title='Finance Routed Proposal'").fetchone()["id"]
+        conn.close()
+        tok = csrf_from(c.get(f"/proposals/{pid}/edit").text)
+        data = {"csrf_token": tok, "title": "Finance Routed Proposal"}
+        for i in range(1, 11):
+            data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+        c.post(f"/proposals/{pid}/edit", data=data, follow_redirects=False)
+        tok = csrf_from(c.get(f"/proposals/{pid}/edit").text)
+        c.post(f"/proposals/{pid}/submit", data={"csrf_token": tok}, follow_redirects=False)
+        logout(c)
+
+        # supervisor1 should NOT see the Finance routed proposal in the queue
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        page = c.get("/supervisor").text
+        assert pid not in page, "supervisor1 should not see Finance proposal routed to supervisor2"
+        assert "Awaiting my review" in page
+        logout(c)
+
+        # supervisor2 SHOULD see it
+        r = c.get("/login"); tok = csrf_from(r.text)
+        c.post("/login", data={"email": "supervisor2@companya.example", "password": "DemoSup2!2026", "csrf_token": tok}, follow_redirects=False)
+        page = c.get("/supervisor").text
+        assert pid in page
+
+
+def test_supervisor_review_page_respects_assignment():
+    with TestClient(app) as c:
+        # admin creates a second supervisor and routes Finance to them
+        login(c, "admin@companya.example", "DemoAdmin!2026")
+        tok = csrf_from(c.get("/admin/users").text)
+        c.post("/admin/users", data={
+            "csrf_token": tok, "email": "supervisor3@companya.example", "display_name": "Third Supervisor",
+            "department": "Finance", "role": "supervisor", "password": "DemoSup3!2026",
+        }, follow_redirects=False)
+        conn = get_db()
+        sup3 = conn.execute("SELECT id FROM users WHERE email='supervisor3@companya.example'").fetchone()["id"]
+        conn.close()
+        tok = csrf_from(c.get("/admin/routing").text)
+        c.post("/admin/routing", data={"csrf_token": tok, "department": "Finance", "reviewer_id": sup3}, follow_redirects=False)
+        logout(c)
+
+        # employee2 (Finance) creates + submits -> routed to supervisor3
+        login(c, "employee2@companya.example", "DemoEmp2!2026")
+        tok = csrf_from(c.get("/employee").text)
+        c.post("/employee/proposals", data={"title": "Finance Routed Review Test", "csrf_token": tok}, follow_redirects=False)
+        conn = get_db()
+        pid = conn.execute("SELECT id FROM proposals WHERE title='Finance Routed Review Test'").fetchone()["id"]
+        conn.close()
+        tok = csrf_from(c.get(f"/proposals/{pid}/edit").text)
+        data = {"csrf_token": tok, "title": "Finance Routed Review Test"}
+        for i in range(1, 11):
+            data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+        c.post(f"/proposals/{pid}/edit", data=data, follow_redirects=False)
+        tok = csrf_from(c.get(f"/proposals/{pid}/edit").text)
+        c.post(f"/proposals/{pid}/submit", data={"csrf_token": tok}, follow_redirects=False)
+        logout(c)
+
+        # supervisor1 (not assigned) gets 403
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        r = c.get(f"/supervisor/proposals/{pid}")
+        assert r.status_code == 403, f"other supervisor should be blocked, got {r.status_code}"
+        logout(c)
+
+        # supervisor3 (assigned) can open it
+        r = c.get("/login"); tok = csrf_from(r.text)
+        c.post("/login", data={"email": "supervisor3@companya.example", "password": "DemoSup3!2026", "csrf_token": tok}, follow_redirects=False)
+        r = c.get(f"/supervisor/proposals/{pid}")
+        assert r.status_code == 200, f"assigned supervisor should see it, got {r.status_code}"

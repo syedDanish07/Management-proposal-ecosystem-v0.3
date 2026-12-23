@@ -357,6 +357,19 @@ async def save_proposal(proposal_id: str, request: Request):
 ALLOWED_EXT = {".pdf", ".docx", ".xlsx", ".xls", ".png", ".jpg", ".jpeg", ".txt", ".csv"}
 
 
+
+
+def _safe_link(url: str) -> str | None:
+    """Return the url only if it is http/https, otherwise None."""
+    u = (url or "").strip()
+    if not u:
+        return ""
+    low = u.lower()
+    if low.startswith("http://") or low.startswith("https://"):
+        return u
+    return None
+
+
 @app.post("/proposals/{proposal_id}/evidence")
 async def add_evidence(proposal_id: str, request: Request):
     form = await request.form()
@@ -370,7 +383,11 @@ async def add_evidence(proposal_id: str, request: Request):
     if p["status"] == "Verified":
         conn.close(); raise HTTPException(status_code=409, detail="Proposal is Verified and locked; evidence cannot be changed")
     req_code = str(form.get("req_code", "")).strip()
-    link_url = str(form.get("link_url", "")).strip()
+    raw_link = str(form.get("link_url", "")).strip()
+    link_url = _safe_link(raw_link)
+    if link_url is None:
+        conn.close()
+        raise HTTPException(status_code=400, detail="Evidence link must start with http:// or https://")
     upload = form.get("file")
     now = utcnow()
     if link_url:
@@ -384,10 +401,15 @@ async def add_evidence(proposal_id: str, request: Request):
         if ext not in ALLOWED_EXT:
             conn.close(); raise HTTPException(status_code=400, detail=f"File type not allowed: {ext}")
         settings.PRIVATE_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+        upload.file.seek(0)
+        data = upload.file.read()
+        if len(data) > settings.MAX_UPLOAD_BYTES:
+            conn.close()
+            raise HTTPException(status_code=400, detail=f"File too large: max {settings.MAX_UPLOAD_BYTES // (1024*1024)} MB")
         stored = f"{proposal_id}_{secrets.token_hex(6)}{ext}"
         dest = settings.PRIVATE_UPLOADS_DIR / stored
         with dest.open("wb") as fh:
-            shutil.copyfileobj(upload.file, fh)
+            fh.write(data)
         conn.execute(
             "INSERT INTO evidence (proposal_id, req_code, kind, label, original_name, stored_name, uploaded_by, uploaded_at) VALUES (?,?,?,?,?,?,?,?)",
             (proposal_id, req_code, "file", original, original, stored, user["id"], now),
@@ -504,6 +526,8 @@ def supervisor_review_page(proposal_id: str, request: Request):
     ).fetchone()
     if not p:
         conn.close(); raise HTTPException(status_code=404, detail="Proposal not found")
+    if p["assigned_reviewer_id"] is not None and p["assigned_reviewer_id"] != user["id"]:
+        conn.close(); raise HTTPException(status_code=403, detail="Forbidden: this proposal is assigned to another supervisor")
     rows = _load_form(conn, proposal_id)
     gate_status = _latest_gate(conn, proposal_id) or "Not run"
     reviews = [dict(r) for r in conn.execute(
