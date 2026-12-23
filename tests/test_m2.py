@@ -235,3 +235,75 @@ def test_supervisor_cannot_decide_on_unsubmitted_draft():
         st = conn.execute("SELECT status FROM proposals WHERE id='PRP-DEMO0001'").fetchone()["status"]
         conn.close()
         assert st == "Draft", f"proposal should stay Draft, got {st}"
+def test_resubmit_supersedes_gate_and_blocks_decision_until_ai_reruns():
+    """Workflow rule: resubmit after Needs Revision invalidates the old AI gate.
+    Supervisor decision must be 409 until AI is re-run on the new submission."""
+    with TestClient(app) as c:
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        fill_all(c, "PRP-DEMO0001")
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        r = c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 303
+        _run_ai_for(c, "PRP-DEMO0001")
+
+        # Sanity: gate is passing now
+        conn = get_db()
+        gate = conn.execute(
+            "SELECT gate_status FROM verification_reports WHERE proposal_id=? AND superseded=0 "
+            "ORDER BY draft_version DESC, id DESC LIMIT 1",
+            ("PRP-DEMO0001",),
+        ).fetchone()["gate_status"]
+        conn.close()
+        assert gate == "FORMATTED FOR HUMAN VERIFICATION"
+
+        # Supervisor returns for revision
+        logout(c)
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        tok = csrf_from(c.get("/supervisor").text)
+        r = c.post(
+            "/supervisor/proposals/PRP-DEMO0001/decision",
+            data={"decision": "Needs Revision", "comments": "Fix budget", "csrf_token": tok},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+
+        # Employee resubmits — old report must be superseded
+        logout(c)
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        r = c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 303
+
+        conn = get_db()
+        old = conn.execute(
+            "SELECT superseded FROM verification_reports WHERE proposal_id=? ORDER BY id DESC LIMIT 1",
+            ("PRP-DEMO0001",),
+        ).fetchone()
+        conn.close()
+        assert old["superseded"] == 1
+
+        # Supervisor decision must now be 409 (no current gate)
+        logout(c)
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        tok = csrf_from(c.get("/supervisor").text)
+        r = c.post(
+            "/supervisor/proposals/PRP-DEMO0001/decision",
+            data={"decision": "Verified — Ready for Delivery", "comments": "x", "csrf_token": tok},
+            follow_redirects=False,
+        )
+        assert r.status_code == 409
+
+        # Employee re-runs AI → gate passes → decision allowed
+        logout(c)
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        _run_ai_for(c, "PRP-DEMO0001")
+
+        logout(c)
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        tok = csrf_from(c.get("/supervisor").text)
+        r = c.post(
+            "/supervisor/proposals/PRP-DEMO0001/decision",
+            data={"decision": "Verified — Ready for Delivery", "comments": "x", "csrf_token": tok},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
