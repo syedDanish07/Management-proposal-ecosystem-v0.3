@@ -17,6 +17,14 @@ from app.database import get_db  # noqa: E402
 from app.services.bootstrap import sha256_file  # noqa: E402
 
 
+
+
+def _run_ai_for(client, pid):
+    """Employee runs AI on a submitted proposal so the gate becomes FORMATTED FOR HUMAN VERIFICATION."""
+    tok = csrf_from(client.get(f"/proposals/{pid}/edit").text)
+    client.post(f"/proposals/{pid}/run-ai", data={"csrf_token": tok}, follow_redirects=False)
+
+
 def csrf_from(html: str) -> str:
     m = re.search(r'name="csrf_token" value="([^"]+)"', html)
     assert m, "csrf token not found in page"
@@ -91,6 +99,7 @@ def test_unauthorised_users_cannot_record_review_decision():
         c.post("/proposals/PRP-DEMO0001/edit", data=d, follow_redirects=False)
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        _run_ai_for(c, "PRP-DEMO0001")
         logout(c)
 
         login(c, "supervisor1@companya.example", "DemoSup1!2026")
@@ -156,3 +165,30 @@ def test_delete_proposal_soft_delete_owner_only():
         conn.close()
         assert row is not None and row["status"] == "Deleted"
         assert audit_row is not None
+
+
+def test_requirements_seed_even_when_demo_data_disabled():
+    from app.config import settings as _s
+    import tempfile
+    from pathlib import Path
+
+    original_flag = _s.SEED_DEMO_DATA
+    original_db = _s.DB_PATH
+    tmp = Path(tempfile.gettempdir()) / "mpe_seed_test.db"
+    if tmp.exists():
+        tmp.unlink()
+    _s.SEED_DEMO_DATA = False
+    _s.DB_PATH = tmp
+    try:
+        from app.database import init_db
+        from app.services.bootstrap import seed_all
+        conn = init_db()
+        seed_all(conn)
+        n_req = conn.execute("SELECT COUNT(*) AS n FROM requirement_definitions").fetchone()["n"]
+        n_users = conn.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
+        conn.close()
+        assert n_req == 10, f"expected 10 REQ definitions even with demo off, got {n_req}"
+        assert n_users == 0, f"expected 0 demo users with demo off, got {n_users}"
+    finally:
+        _s.SEED_DEMO_DATA = original_flag
+        _s.DB_PATH = original_db

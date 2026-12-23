@@ -22,8 +22,7 @@ app.mount("/static", StaticFiles(directory=str(settings.BASE_DIR / "app" / "stat
 @app.on_event("startup")
 def startup():
     conn = init_db()
-    if settings.SEED_DEMO_DATA:
-        seed_all(conn)
+    seed_all(conn)
     conn.close()
 
 
@@ -184,7 +183,7 @@ def supervisor_dashboard(request: Request):
 
 def _latest_gate(conn, proposal_id):
     row = conn.execute(
-        "SELECT gate_status FROM verification_reports WHERE proposal_id=? ORDER BY draft_version DESC, id DESC LIMIT 1",
+        "SELECT gate_status FROM verification_reports WHERE proposal_id=? AND superseded=0 ORDER BY draft_version DESC, id DESC LIMIT 1",
         (proposal_id,),
     ).fetchone()
     return row["gate_status"] if row else None
@@ -211,6 +210,9 @@ def supervisor_decision(proposal_id: str, request: Request, decision: str = Form
     if gate == "RETURNED FOR REVISION":
         conn.close()
         raise HTTPException(status_code=409, detail="Proposal is awaiting revision: the AI verification gate returned it for revision. Employee must revise and resubmit before a decision can be recorded.")
+    if gate != "FORMATTED FOR HUMAN VERIFICATION":
+        conn.close()
+        raise HTTPException(status_code=409, detail="AI check has not passed for this submission yet (gate: not run or stale). Ask the employee to run AI processing, or wait until it says Ready for supervisor review.")
     if p["assigned_reviewer_id"] is not None and p["assigned_reviewer_id"] != user["id"]:
         conn.close()
         raise HTTPException(status_code=403, detail="Forbidden: not assigned as reviewer for this proposal")
@@ -380,8 +382,8 @@ async def add_evidence(proposal_id: str, request: Request):
     p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
     if not p or p["owner_id"] != user["id"]:
         conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
-    if p["status"] == "Verified":
-        conn.close(); raise HTTPException(status_code=409, detail="Proposal is Verified and locked; evidence cannot be changed")
+    if p["status"] not in ("Draft", "Needs Revision", "Clarification Required"):
+        conn.close(); raise HTTPException(status_code=409, detail="Evidence is locked while the proposal is under review or verified")
     req_code = str(form.get("req_code", "")).strip()
     raw_link = str(form.get("link_url", "")).strip()
     link_url = _safe_link(raw_link)
@@ -428,8 +430,8 @@ def delete_evidence(proposal_id: str, eid: int, request: Request, csrf_token: st
     p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
     if not p or p["owner_id"] != user["id"]:
         conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
-    if p["status"] == "Verified":
-        conn.close(); raise HTTPException(status_code=409, detail="Proposal is Verified and locked; evidence cannot be changed")
+    if p["status"] not in ("Draft", "Needs Revision", "Clarification Required"):
+        conn.close(); raise HTTPException(status_code=409, detail="Evidence is locked while the proposal is under review or verified")
     ev = conn.execute("SELECT * FROM evidence WHERE id=? AND proposal_id=?", (eid, proposal_id)).fetchone()
     if ev and ev["stored_name"]:
         f = settings.PRIVATE_UPLOADS_DIR / ev["stored_name"]
@@ -482,6 +484,7 @@ def submit_proposal(proposal_id: str, request: Request, csrf_token: str = Form(.
     if missing:
         conn.close()
         return RedirectResponse(f"/proposals/{proposal_id}/edit?error=missing&codes={','.join(missing)}", status_code=303)
+    conn.execute("UPDATE verification_reports SET superseded=1 WHERE proposal_id=?", (proposal_id,))
     conn.execute("UPDATE proposals SET status='Submitted', submitted_at=? WHERE id=?", (utcnow(), proposal_id))
     routed = conn.execute(
         "SELECT reviewer_id FROM reviewer_routing WHERE department=?", (p["department"],)

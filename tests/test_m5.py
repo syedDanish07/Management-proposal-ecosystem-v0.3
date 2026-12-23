@@ -20,6 +20,14 @@ def login(client, email, password):
     assert r.status_code == 303, r.text[:200]
 
 
+
+
+def _run_ai_for(client, pid):
+    """Employee runs AI on a submitted proposal so the gate becomes FORMATTED FOR HUMAN VERIFICATION."""
+    tok = csrf_from(client.get(f"/proposals/{pid}/edit").text)
+    client.post(f"/proposals/{pid}/run-ai", data={"csrf_token": tok}, follow_redirects=False)
+
+
 def docx_text(data: bytes) -> str:
     d = Document(io.BytesIO(data))
     return "\n".join(p.text for p in d.paragraphs)
@@ -62,6 +70,7 @@ def test_verified_decision_creates_snapshot_and_verified_banner():
     with TestClient(app) as c:
         login(c, "employee1@companya.example", "DemoEmp1!2026")
         fill_submit(c, "PRP-DEMO0001")
+        _run_ai_for(c, "PRP-DEMO0001")
         # supervisor records Verified
         login(c, "supervisor1@companya.example", "DemoSup1!2026")
         tok = csrf_from(c.get("/supervisor").text)
@@ -93,12 +102,14 @@ def test_verified_proposal_is_locked():
             data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
         c.post("/proposals/PRP-DEMO0001/edit", data=data, follow_redirects=False)
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
-        c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
-        # add an evidence file before verification so we can try to delete it after
+        # add an evidence file BEFORE submitting (evidence is locked while under review)
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         c.post("/proposals/PRP-DEMO0001/evidence",
                data={"csrf_token": tok, "req_code": "REQ-01", "link_url": ""},
                files={"file": ("ev.txt", b"data", "text/plain")}, follow_redirects=False)
+        tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
+        c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        _run_ai_for(c, "PRP-DEMO0001")
         conn = get_db()
         eid = conn.execute("SELECT id FROM evidence WHERE proposal_id='PRP-DEMO0001' AND kind='file' ORDER BY id DESC LIMIT 1").fetchone()["id"]
         conn.close()

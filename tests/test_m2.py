@@ -15,6 +15,14 @@ from app.main import app  # noqa: E402
 from app.database import get_db  # noqa: E402
 
 
+
+
+def _run_ai_for(client, pid):
+    """Employee runs AI on a submitted proposal so the gate becomes FORMATTED FOR HUMAN VERIFICATION."""
+    tok = csrf_from(client.get(f"/proposals/{pid}/edit").text)
+    client.post(f"/proposals/{pid}/run-ai", data={"csrf_token": tok}, follow_redirects=False)
+
+
 def csrf_from(html: str) -> str:
     m = re.search(r'name="csrf_token" value="([^"]+)"', html)
     assert m, "csrf token not found"
@@ -94,6 +102,7 @@ def test_supervisor_decision_notifies_owner_and_revision_allows_edit():
         c.post("/proposals/PRP-DEMO0001/edit", data=d, follow_redirects=False)
         tok = csrf_from(c.get("/proposals/PRP-DEMO0001/edit").text)
         c.post("/proposals/PRP-DEMO0001/submit", data={"csrf_token": tok}, follow_redirects=False)
+        _run_ai_for(c, "PRP-DEMO0001")
         logout(c)
 
         login(c, "supervisor1@companya.example", "DemoSup1!2026")
