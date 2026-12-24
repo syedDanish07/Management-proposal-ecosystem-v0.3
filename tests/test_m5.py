@@ -152,3 +152,29 @@ def test_verified_proposal_is_locked():
         assert r.status_code == 409, f"delete evidence on Verified should be 409, got {r.status_code}"
         r = c.post("/employee/proposals/PRP-DEMO0001/delete", data={"csrf_token": tok}, follow_redirects=False)
         assert r.status_code == 409, f"delete proposal on Verified should be 409, got {r.status_code}"
+
+
+def test_verification_summary_text():
+    from app.services.documents import verification_summary
+    data = {
+        "p": {"id": "PRP-X", "title": "Test", "status": "Verified", "display_name": "Alex Tan"},
+        "answers": {
+            "REQ-01": "The office network is slow. It causes delays.",
+            "REQ-02": "Improve network stability within 12 weeks.",
+            "REQ-07": "Total cost is RM9,500 from the IT budget.",
+            "REQ-09": "Implementation over 12 weeks.",
+            "REQ-10": "At least 99% availability and 50% fewer complaints.",
+        },
+        "reqs": [], "evidence": [],
+        "reviews": [{"decision": "Verified — Ready for Delivery", "reviewer_name": "Chris Lim"}],
+    }
+    text = verification_summary(data)
+    assert "PRP-X" in text
+    assert "The office network is slow." in text
+    assert "Improve network stability within 12 weeks." in text
+    assert "RM9,500" in text
+    assert "human-verified proposal for management consideration" in text
+    # not verified -> no closing line
+    data["p"]["status"] = "Draft"
+    text2 = verification_summary(data)
+    assert "human-verified proposal for management consideration" not in text2

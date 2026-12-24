@@ -98,6 +98,9 @@ def _build_lines(data):
     yield ("p", f"Author: {p['display_name']} ({p['email']})")
     yield ("p", f"Department: {p['owner_dept']}")
     yield ("p", f"Generated: {datetime.now(timezone.utc).isoformat(timespec='seconds')}")
+    if p.get("status") == "Verified":
+        yield ("h2", "Verification summary")
+        yield ("p", verification_summary(data))
     yield ("h2", "Proposal content (REQ-01–REQ-10)")
     for r in data["reqs"]:
         yield ("h3", f"{r['code']} — {r['question']}")
@@ -187,3 +190,55 @@ def to_docx(data) -> bytes:
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
+
+def _first_sentence(text: str, limit: int = 160) -> str:
+    t = (text or "").strip().replace("\n", " ")
+    if not t:
+        return ""
+    for sep in (". ", "? ", "! "):
+        i = t.find(sep)
+        if 0 < i < limit:
+            return t[:i + 1].strip()
+    return t[:limit].strip() + ("…" if len(t) > limit else "")
+
+
+def verification_summary(data) -> str:
+    """Plain-English paragraph summarising the verified proposal.
+
+    Built only from what the employee wrote and the recorded decision —
+    never invents facts. Returns an empty string if there is nothing to say.
+    """
+    p = data["p"]
+    a = data["answers"]
+    reviews = data.get("reviews") or []
+    last = reviews[-1] if reviews else None
+
+    parts = []
+    head = f"Proposal {p['id']} ({p['title']})"
+    if last and last.get("decision"):
+        head += f" was {last['decision'].split(' — ')[0].lower()} by {last.get('reviewer_name', 'a supervisor')}"
+    else:
+        head += f" by {p.get('display_name', 'the author')}"
+    parts.append(head + ".")
+
+    for code, label in [("REQ-01", "It addresses"), ("REQ-02", "Objective")]:
+        txt = _first_sentence(a.get(code, ""))
+        if txt:
+            parts.append(f"{label}: {txt}")
+
+    cost = _first_sentence(a.get("REQ-07", ""), 200)
+    if cost:
+        parts.append(f"Estimated cost / funding: {cost}")
+
+    timeline = _first_sentence(a.get("REQ-09", ""), 200)
+    if timeline:
+        parts.append(f"Timeline: {timeline}")
+
+    success = _first_sentence(a.get("REQ-10", ""), 200)
+    if success:
+        parts.append(f"Success will be measured by: {success}")
+
+    if p.get("status") == "Verified":
+        parts.append("This is a human-verified proposal for management consideration — not an authorisation to spend or implement.")
+
+    return " ".join(parts)

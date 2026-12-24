@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Proposal {{ p.id }}</h1>
+{% if summary %}
+<div class="card" style="border-color:#86efac;background:#f0fdf4">
+  <h2>Verification summary</h2>
+  <p>{{ summary }}</p>
+</div>
+{% endif %}
 <div class="card">
   <p><strong>Title:</strong> {{ p.title }}</p>
   <p><strong>Department:</strong> {{ p.department }}</p>

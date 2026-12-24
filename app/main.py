@@ -159,8 +159,12 @@ def proposal_detail(proposal_id: str, request: Request):
         "SELECT rv.*, u.display_name AS reviewer_name FROM reviews rv JOIN users u ON u.id=rv.reviewer_id WHERE rv.proposal_id=? ORDER BY rv.created_at DESC",
         (proposal_id,),
     ).fetchall()]
+    summary = ""
+    if p["status"] == "Verified":
+        from app.services.documents import _collect, verification_summary
+        summary = verification_summary(_collect(conn, proposal_id))
     conn.close()
-    return render(request, "proposal_detail.html", f"Proposal {proposal_id}", user=user, p=p, reviews=reviews)
+    return render(request, "proposal_detail.html", f"Proposal {proposal_id}", user=user, p=p, reviews=reviews, summary=summary)
 
 
 @app.get("/supervisor")
@@ -614,10 +618,16 @@ def ai_result_page(proposal_id: str, request: Request):
     maj = sum(1 for f in findings if f["severity"] == "MAJ")
     minr = sum(1 for f in findings if f["severity"] == "MIN")
     has_result = bool(drafts)
+    summary = ""
+    if p["status"] == "Verified":
+        from app.services.documents import _collect, verification_summary
+        summary = verification_summary(_collect(conn, proposal_id))
+    conn2 = get_db()
+    conn2.close()
     return render(request, "ai_result.html", f"AI result {proposal_id}", user=user, p=dict(p),
                   drafts=drafts, latest=latest, findings=findings,
                   report=dict(report) if report else None, checklist=checklist, directives=directives,
-                  draft_html=draft_html, maj=maj, minr=minr, has_result=has_result)
+                  draft_html=draft_html, maj=maj, minr=minr, has_result=has_result, summary=summary)
 
 @app.get("/admin/users")
 def admin_users_page(request: Request):

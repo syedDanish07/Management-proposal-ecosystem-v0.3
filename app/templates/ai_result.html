@@ -17,6 +17,12 @@
   <p><a class="action-link" href="/proposals/{{ p.id }}/edit">Go to the proposal form</a></p>
 </div>
 {% else %}
+{% if summary %}
+<div class="card" style="border-color:#86efac;background:#f0fdf4">
+  <h2>Verification summary</h2>
+  <p>{{ summary }}</p>
+</div>
+{% endif %}
 <div class="summary-strip">
   <div class="stat"><span>Gate</span>
     {% if report and report.gate_status == 'RETURNED FOR REVISION' %}<b class="pill-red">Waiting for changes</b>
