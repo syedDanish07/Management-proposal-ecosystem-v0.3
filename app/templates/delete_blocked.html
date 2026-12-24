@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ title }}</h1>
+<div class="card" style="border-color:#fca5a5;background:#fef2f2">
+  <p><strong>{{ reason }}</strong></p>
+  <p class="muted">Proposal: <strong>{{ p.id }}</strong> — {{ p.title }} (status: {{ p.status }})</p>
+</div>
+<div class="action-row">
+  <a class="action-link" href="/employee">Back to My Proposals</a>
+  <a class="action-link" href="/proposals/{{ p.id }}">Open proposal</a>
+</div>
+{% endblock %}

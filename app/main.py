@@ -122,6 +122,15 @@ def create_proposal(request: Request, title: str = Form(...), csrf_token: str = 
     return RedirectResponse("/employee", status_code=303)
 
 
+
+
+def _supervisor_blocked(user, p) -> bool:
+    """True if a supervisor is not allowed to view this proposal (assigned to someone else)."""
+    return (user["role"] == "supervisor"
+            and p["assigned_reviewer_id"] is not None
+            and p["assigned_reviewer_id"] != user["id"])
+
+
 @app.get("/proposals/{proposal_id}")
 def proposal_detail(proposal_id: str, request: Request):
     conn = get_db()
@@ -139,6 +148,9 @@ def proposal_detail(proposal_id: str, request: Request):
         conn.close()
         raise HTTPException(status_code=404, detail="Proposal not found")
     p = dict(row)
+    if _supervisor_blocked(user, p):
+        conn.close()
+        raise HTTPException(status_code=403, detail="Forbidden: this proposal is assigned to another supervisor")
     if user["role"] == "employee" and p["owner_id"] != user["id"]:
         audit(conn, user["id"], "ACCESS_DENIED", "proposal", proposal_id, "Employee attempted to view another employee's proposal")
         conn.close()
@@ -587,6 +599,8 @@ def ai_result_page(proposal_id: str, request: Request):
         conn.close(); raise HTTPException(status_code=404, detail="Proposal not found")
     if user["role"] == "employee" and p["owner_id"] != user["id"]:
         conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
+    if _supervisor_blocked(user, dict(p)):
+        conn.close(); raise HTTPException(status_code=403, detail="Forbidden: this proposal is assigned to another supervisor")
     drafts = [dict(r) for r in conn.execute("SELECT * FROM draft_versions WHERE proposal_id=? ORDER BY version DESC", (proposal_id,)).fetchall()]
     latest = drafts[0]["version"] if drafts else 0
     findings = [dict(r) for r in conn.execute("SELECT * FROM critique_findings WHERE proposal_id=? AND draft_version=? ORDER BY id", (proposal_id, latest)).fetchall()]
@@ -810,6 +824,8 @@ def _serve_doc(proposal_id, request, fmt):
         conn.close(); raise HTTPException(status_code=404, detail="Proposal not found")
     if user["role"] == "employee" and p["owner_id"] != user["id"]:
         conn.close(); raise HTTPException(status_code=403, detail="Forbidden")
+    if _supervisor_blocked(user, dict(p)):
+        conn.close(); raise HTTPException(status_code=403, detail="Forbidden: this proposal is assigned to another supervisor")
     snap = _latest_snapshot(conn, proposal_id) if p["status"] == "Verified" else None
     if snap:
         path = settings.PRIVATE_UPLOADS_DIR / "snapshots" / (snap["pdf_path"] if fmt == "pdf" else snap["docx_path"])
@@ -924,3 +940,23 @@ def download_evidence(proposal_id: str, eid: int, request: Request):
     if not path.exists():
         raise HTTPException(status_code=404, detail="File missing on disk")
     return FileResponse(str(path), filename=ev["original_name"] or ev["stored_name"])
+
+@app.get("/employee/proposals/{proposal_id}/delete")
+def delete_proposal_page(proposal_id: str, request: Request):
+    conn = get_db()
+    user = get_current_user(request, conn)
+    require_role(user, ["employee"])
+    p = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
+    conn.close()
+    if not p:
+        raise HTTPException(status_code=404, detail="Proposal not found")
+    if p["owner_id"] != user["id"]:
+        raise HTTPException(status_code=403, detail="Forbidden: not your proposal")
+    if p["status"] == "Verified":
+        return render(request, "delete_blocked.html", "Cannot delete", user=user, p=dict(p),
+                      reason="This proposal is Verified and locked. Verified proposals cannot be deleted.")
+    if p["status"] == "Submitted":
+        return render(request, "delete_blocked.html", "Cannot delete", user=user, p=dict(p),
+                      reason="This proposal is under review. Wait for a decision, or ask your supervisor to return it for revision.")
+    return render(request, "delete_blocked.html", "Delete proposal", user=user, p=dict(p),
+                  reason="To delete this proposal, use the Delete option from the ⋮ menu on My Proposals.")

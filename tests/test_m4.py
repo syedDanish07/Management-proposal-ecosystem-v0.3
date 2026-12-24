@@ -253,3 +253,54 @@ def test_supervisor_review_page_respects_assignment():
         c.post("/login", data={"email": "supervisor3@companya.example", "password": "DemoSup3!2026", "csrf_token": tok}, follow_redirects=False)
         r = c.get(f"/supervisor/proposals/{pid}")
         assert r.status_code == 200, f"assigned supervisor should see it, got {r.status_code}"
+
+
+def test_unassigned_supervisor_blocked_on_all_proposal_endpoints():
+    with TestClient(app) as c:
+        # admin creates supervisor2 and routes Finance to them
+        login(c, "admin@companya.example", "DemoAdmin!2026")
+        tok = csrf_from(c.get("/admin/users").text)
+        c.post("/admin/users", data={
+            "csrf_token": tok, "email": "supervisor4@companya.example", "display_name": "Fourth Supervisor",
+            "department": "Finance", "role": "supervisor", "password": "DemoSup4!2026",
+        }, follow_redirects=False)
+        conn = get_db()
+        sup4 = conn.execute("SELECT id FROM users WHERE email='supervisor4@companya.example'").fetchone()["id"]
+        conn.close()
+        tok = csrf_from(c.get("/admin/routing").text)
+        c.post("/admin/routing", data={"csrf_token": tok, "department": "Finance", "reviewer_id": sup4}, follow_redirects=False)
+        logout(c)
+
+        # employee2 (Finance) creates + submits -> routed to supervisor4
+        login(c, "employee2@companya.example", "DemoEmp2!2026")
+        tok = csrf_from(c.get("/employee").text)
+        c.post("/employee/proposals", data={"title": "Finance Scope Test", "csrf_token": tok}, follow_redirects=False)
+        conn = get_db()
+        pid = conn.execute("SELECT id FROM proposals WHERE title='Finance Scope Test'").fetchone()["id"]
+        conn.close()
+        tok = csrf_from(c.get(f"/proposals/{pid}/edit").text)
+        data = {"csrf_token": tok, "title": "Finance Scope Test"}
+        for i in range(1, 11):
+            data[f"ans_REQ-{i:02d}"] = f"Answer {i:02d}"
+        c.post(f"/proposals/{pid}/edit", data=data, follow_redirects=False)
+        tok = csrf_from(c.get(f"/proposals/{pid}/edit").text)
+        c.post(f"/proposals/{pid}/submit", data={"csrf_token": tok}, follow_redirects=False)
+        tok = csrf_from(c.get(f"/proposals/{pid}/edit").text)
+        c.post(f"/proposals/{pid}/run-ai", data={"csrf_token": tok}, follow_redirects=False)
+        logout(c)
+
+        # supervisor1 (not assigned) is blocked on all four endpoints
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        assert c.get(f"/proposals/{pid}").status_code == 403
+        assert c.get(f"/proposals/{pid}/document.pdf").status_code == 403
+        assert c.get(f"/proposals/{pid}/document.docx").status_code == 403
+        assert c.get(f"/proposals/{pid}/ai-result").status_code == 403
+        logout(c)
+
+        # supervisor4 (assigned) can open all four
+        r = c.get("/login"); tok = csrf_from(r.text)
+        c.post("/login", data={"email": "supervisor4@companya.example", "password": "DemoSup4!2026", "csrf_token": tok}, follow_redirects=False)
+        assert c.get(f"/proposals/{pid}").status_code == 200
+        assert c.get(f"/proposals/{pid}/document.pdf").status_code == 200
+        assert c.get(f"/proposals/{pid}/document.docx").status_code == 200
+        assert c.get(f"/proposals/{pid}/ai-result").status_code == 200
