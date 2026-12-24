@@ -609,7 +609,6 @@ def ai_result_page(proposal_id: str, request: Request):
     latest = drafts[0]["version"] if drafts else 0
     findings = [dict(r) for r in conn.execute("SELECT * FROM critique_findings WHERE proposal_id=? AND draft_version=? ORDER BY id", (proposal_id, latest)).fetchall()]
     report = conn.execute("SELECT * FROM verification_reports WHERE proposal_id=? AND draft_version=?", (proposal_id, latest)).fetchone()
-    conn.close()
     import json
     checklist = json.loads(report["checklist_json"]) if report and report["checklist_json"] else {}
     directives = json.loads(report["directives_json"]) if report and report["directives_json"] else []
@@ -622,8 +621,7 @@ def ai_result_page(proposal_id: str, request: Request):
     if p["status"] == "Verified":
         from app.services.documents import _collect, verification_summary
         summary = verification_summary(_collect(conn, proposal_id))
-    conn2 = get_db()
-    conn2.close()
+    conn.close()
     return render(request, "ai_result.html", f"AI result {proposal_id}", user=user, p=dict(p),
                   drafts=drafts, latest=latest, findings=findings,
                   report=dict(report) if report else None, checklist=checklist, directives=directives,

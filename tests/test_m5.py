@@ -178,3 +178,22 @@ def test_verification_summary_text():
     data["p"]["status"] = "Draft"
     text2 = verification_summary(data)
     assert "human-verified proposal for management consideration" not in text2
+
+def test_verified_proposal_ai_result_page_returns_200():
+    """Regression: /proposals/{id}/ai-result 500'd for Verified proposals because
+    the DB connection was closed before verification_summary(_collect(conn, ...))."""
+    with TestClient(app) as c:
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        fill_submit(c, "PRP-DEMO0001")
+        _run_ai_for(c, "PRP-DEMO0001")
+        login(c, "supervisor1@companya.example", "DemoSup1!2026")
+        tok = csrf_from(c.get("/supervisor").text)
+        r = c.post("/supervisor/proposals/PRP-DEMO0001/decision",
+                   data={"decision": "Verified — Ready for Delivery", "comments": "Looks good", "csrf_token": tok},
+                   follow_redirects=False)
+        assert r.status_code == 303
+        login(c, "employee1@companya.example", "DemoEmp1!2026")
+        r = c.get("/proposals/PRP-DEMO0001/ai-result")
+        assert r.status_code == 200, r.text[:500]
+        # summary should be rendered for a Verified proposal
+        assert "Verification summary" in r.text or "VERIFIED" in r.text
